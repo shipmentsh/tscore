@@ -1,0 +1,35 @@
+node_modules/
+dist/
+.tscore/
+.vite*/
+*.tgz
+.env*
+.DS_Store
+
+# Native builds
+.build/
+.swiftpm/
+Generated/
+xcuserdata/
+DerivedData/
+.gradle/
+.kotlin/
+.cxx/
+local.properties
+build/
+bin/
+obj/
+target/
+
+# Made by the test app's checks
+/packages/tscore/test/kitchen/apple/Sources/Kitchen/
+/packages/tscore/test/kitchen/linux/Cargo.lock
+
+# Copied in by npm pack
+/packages/tscore/README.md
+
+# Not build output: the C# package's targets, and the starter's link to tscore
+!/packages/tscore/hosts/csharp/build/
+!/packages/tscore/starter/node_modules/
+/packages/tscore/starter/node_modules/*
+!/packages/tscore/starter/node_modules/tscore

@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "target": "es2022",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "lib": ["es2022", "dom"],
+    "types": ["node"],
+    "erasableSyntaxOnly": true
+  },
+  "include": ["core", "server.ts", "vite.config.ts"]
+}

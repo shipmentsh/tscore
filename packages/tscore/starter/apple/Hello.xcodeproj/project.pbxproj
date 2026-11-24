@@ -1,0 +1,300 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		7C0DE00000000000000000A1 /* HelloCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C0DE0000000000000000003 /* HelloCore.swift */; };
+		7C0DE00000000000000000A2 /* TSCore in Frameworks */ = {isa = PBXBuildFile; productRef = 7C0DE0000000000000000017 /* TSCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		7C0DE0000000000000000001 /* Hello.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Hello.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7C0DE0000000000000000003 /* HelloCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelloCore.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		7C0DE0000000000000000002 /* Hello */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Hello;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		7C0DE000000000000000000A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7C0DE00000000000000000A2 /* TSCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		7C0DE0000000000000000004 /* Generated */ = {
+			isa = PBXGroup;
+			children = (
+				7C0DE0000000000000000003 /* HelloCore.swift */,
+			);
+			path = Generated;
+			sourceTree = "<group>";
+		};
+		7C0DE0000000000000000005 = {
+			isa = PBXGroup;
+			children = (
+				7C0DE0000000000000000002 /* Hello */,
+				7C0DE0000000000000000004 /* Generated */,
+				7C0DE0000000000000000006 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		7C0DE0000000000000000006 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				7C0DE0000000000000000001 /* Hello.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		7C0DE0000000000000000007 /* Hello */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7C0DE0000000000000000008 /* Build configuration list for PBXNativeTarget "Hello" */;
+			buildPhases = (
+				7C0DE000000000000000000C /* tscore */,
+				7C0DE0000000000000000009 /* Sources */,
+				7C0DE000000000000000000A /* Frameworks */,
+				7C0DE000000000000000000B /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				7C0DE0000000000000000002 /* Hello */,
+			);
+			name = Hello;
+			packageProductDependencies = (
+				7C0DE0000000000000000017 /* TSCore */,
+			);
+			productName = Hello;
+			productReference = 7C0DE0000000000000000001 /* Hello.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		7C0DE000000000000000000D /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2600;
+				LastUpgradeCheck = 2600;
+			};
+			buildConfigurationList = 7C0DE000000000000000000E /* Build configuration list for PBXProject "Hello" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 7C0DE0000000000000000005;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				7C0DE0000000000000000016 /* XCLocalSwiftPackageReference "../node_modules/tscore/hosts/swift" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 7C0DE0000000000000000006 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				7C0DE0000000000000000007 /* Hello */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		7C0DE000000000000000000B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		7C0DE000000000000000000C /* tscore */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = tscore;
+			outputPaths = (
+				"$(SRCROOT)/Generated/HelloCore.swift",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "export PATH=\"/opt/homebrew/bin:/usr/local/bin:$HOME/.volta/bin:$HOME/.local/share/fnm/aliases/default/bin:$HOME/.local/share/mise/shims:$PATH\"\nnode \"$SRCROOT/../node_modules/tscore/dist/index.mjs\" xcode --swift \"$SRCROOT/Generated\"\n";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		7C0DE0000000000000000009 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7C0DE00000000000000000A1 /* HelloCore.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		7C0DE0000000000000000010 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		7C0DE0000000000000000011 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		7C0DE0000000000000000012 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = Hello/Debug.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				"ARCHS[sdk=macosx*]" = arm64;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_INCOMING_NETWORK_CONNECTIONS = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = "$(SRCROOT)/../.tscore/ios-dev/libhello.a";
+				"OTHER_LDFLAGS[sdk=macosx*]" = "$(SRCROOT)/../.tscore/macos-dev/libhello.a";
+				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = "$(SRCROOT)/../.tscore/ios-simulator-dev/libhello.a";
+				PRODUCT_BUNDLE_IDENTIFIER = dev.tscore.hello;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/../.tscore/include/HelloCoreC";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		7C0DE0000000000000000013 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1;
+				"ARCHS[sdk=macosx*]" = arm64;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = "$(SRCROOT)/../.tscore/ios-release/libhello.a";
+				"OTHER_LDFLAGS[sdk=macosx*]" = "$(SRCROOT)/../.tscore/macos-release/libhello.a";
+				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = "$(SRCROOT)/../.tscore/ios-simulator-release/libhello.a";
+				PRODUCT_BUNDLE_IDENTIFIER = dev.tscore.hello;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/../.tscore/include/HelloCoreC";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		7C0DE0000000000000000008 /* Build configuration list for PBXNativeTarget "Hello" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7C0DE0000000000000000012 /* Debug */,
+				7C0DE0000000000000000013 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7C0DE000000000000000000E /* Build configuration list for PBXProject "Hello" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7C0DE0000000000000000010 /* Debug */,
+				7C0DE0000000000000000011 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		7C0DE0000000000000000016 /* XCLocalSwiftPackageReference "../node_modules/tscore/hosts/swift" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../node_modules/tscore/hosts/swift;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		7C0DE0000000000000000017 /* TSCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = TSCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 7C0DE000000000000000000D /* Project object */;
+}

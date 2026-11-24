@@ -1,0 +1,56 @@
+Instrumented builds on macOS.
+
+--profile-generate was refused outside Linux, though clang links the profile runtime on macOS too, and the raw profiles
+merge with scriptc merge-profiles. scriptc/profile.sh collects the native compiler's profile with it. Upstream candidate.
+
+diff --git a/packages/compiler/src/backend/native-profile.test.ts b/packages/compiler/src/backend/native-profile.test.ts
+index 77207f834..ecab88e36 100644
+--- a/packages/compiler/src/backend/native-profile.test.ts
++++ b/packages/compiler/src/backend/native-profile.test.ts
+@@ -44,14 +44,14 @@ test("profiles are accepted for optimized executables", () => {
+ 
+ test.each([
+   [
+-    { profileGenerate: "/p/%p.profraw", profileUse: "/p/a.profdata", platform: "darwin" },
+-    /Linux executables/,
++    { profileGenerate: "/p/%p.profraw", profileUse: "/p/a.profdata", platform: "win32" },
++    /Linux and macOS executables/,
+   ],
+   [{ profileUse: "/p/a.profdata", outputKind: "obj" }, /--profile-use is only supported/],
+   [{ profileGenerate: "/p/%p.profraw", sanitize: true }, /--sanitize/],
+   [{ profileUse: "/p/a.profdata", optimization: "dev" }, /optimized build/],
+-  [{ profileGenerate: "/p/%p.profraw", platform: "darwin" }, /Linux executables/],
+-  [{ profileGenerate: "/p/%p.profraw", platform: "wasi" }, /Linux executables/],
++  [{ profileGenerate: "/p/%p.profraw", platform: "win32" }, /Linux and macOS executables/],
++  [{ profileGenerate: "/p/%p.profraw", platform: "wasi" }, /Linux and macOS executables/],
+ ] as const)("refuses %j", (override, message) => {
+   expect(nativeProfileRefusal({ ...BASE, ...override })).toMatch(message);
+ });
+diff --git a/packages/compiler/src/backend/native-profile.ts b/packages/compiler/src/backend/native-profile.ts
+index b581c73ed..823c7ddd5 100644
+--- a/packages/compiler/src/backend/native-profile.ts
++++ b/packages/compiler/src/backend/native-profile.ts
+@@ -89,8 +89,8 @@ export function nativeProfileRefusal(options: {
+   if (options.sanitize) return `${flag} cannot be combined with --sanitize`;
+   if (options.optimization === "dev")
+     return `${flag} needs an optimized build (--optimization=release or speed)`;
+-  if (generate && options.platform !== "linux")
+-    return "--profile-generate is only supported for Linux executables";
++  if (generate && options.platform !== "linux" && options.platform !== "darwin")
++    return "--profile-generate is only supported for Linux and macOS executables";
+   return null;
+ }
+ 
+diff --git a/packages/compiler/src/cli/usage.ts b/packages/compiler/src/cli/usage.ts
+index cb4bb0485..fa2fe73a2 100644
+--- a/packages/compiler/src/cli/usage.ts
++++ b/packages/compiler/src/cli/usage.ts
+@@ -334,7 +334,7 @@ export const CLI_OPTION_DOCS: Readonly<Record<string, CliOptionDoc>> = {
+       {
+         term: "--profile-generate <pattern>",
+         help: [
+-          "Linux: instrument the executable for profile-guided",
++          "Linux, macOS: instrument the executable for profile-guided",
+           "optimization. Each run writes a raw profile to the",
+           "pattern (%p expands to the process id; the",
+           "LLVM_PROFILE_FILE environment variable overrides it).",

@@ -1,0 +1,43 @@
+<Window x:Class="Hello.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="using:Hello" Title="Hello">
+  <Window.SystemBackdrop>
+    <MicaBackdrop />
+  </Window.SystemBackdrop>
+  <ScrollViewer>
+    <StackPanel Spacing="24" Padding="32" MaxWidth="640">
+      <StackPanel Spacing="8">
+        <TextBlock Text="Greet" Style="{StaticResource SubtitleTextBlockStyle}" />
+        <TextBox x:Name="NameBox" PlaceholderText="Name" KeyDown="NameKeyDown" />
+        <Button Content="Greet" Click="Greet" />
+        <TextBlock x:Name="GreetingText" />
+      </StackPanel>
+      <StackPanel Spacing="8">
+        <TextBlock Text="SQLite" Style="{StaticResource SubtitleTextBlockStyle}" />
+        <TextBlock Text="{x:Bind LaunchesText(Core.Launches), Mode=OneWay}" />
+      </StackPanel>
+      <StackPanel Spacing="8">
+        <TextBlock Text="Credential Locker" Style="{StaticResource SubtitleTextBlockStyle}" />
+        <TextBlock x:Name="SavedToken" Text="Saved token: none" />
+        <TextBox x:Name="TokenBox" PlaceholderText="New token" />
+        <Button Content="Save token" Click="SaveToken" />
+      </StackPanel>
+      <StackPanel Spacing="8">
+        <TextBlock Text="WebSocket" Style="{StaticResource SubtitleTextBlockStyle}" />
+        <TextBlock Text="{x:Bind ServerText(Core.Connected), Mode=OneWay}" />
+        <Button Content="Connect" Click="Connect" Visibility="{x:Bind Hidden(Core.Connected), Mode=OneWay}" />
+        <TextBox x:Name="SayBox" PlaceholderText="Say something" KeyDown="SayKeyDown" Visibility="{x:Bind Core.Connected, Mode=OneWay}" />
+        <ItemsRepeater ItemsSource="{x:Bind Core.Messages, Mode=OneWay}">
+          <ItemsRepeater.ItemTemplate>
+            <DataTemplate x:DataType="local:Message">
+              <TextBlock Text="{x:Bind Text}" />
+            </DataTemplate>
+          </ItemsRepeater.ItemTemplate>
+        </ItemsRepeater>
+      </StackPanel>
+      <TextBlock x:Name="FailureText" Foreground="{ThemeResource SystemFillColorCriticalBrush}" FontFamily="Consolas" TextWrapping="Wrap" />
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <Button Content="Throw in TypeScript" Click="Fail" />
+        <Button Content="New window" Click="NewWindow" />
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</Window>

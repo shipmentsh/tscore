@@ -1,0 +1,783 @@
+Runtime units a library leaves out.
+
+A library build picked its runtime units from a hand-kept copy of the program's features that had fallen behind the
+executable's. A checked cast of a dynamic value (scr_decl_adopt.c) and instanceof on one (scr_dyn_class_test.c) named
+units the archive left out, so the embedder's link failed, and the emitter turned adoption off in a library, so a cast
+copied what Node shares. A library now takes its features from executableLinkFeatures, as the native lane's library
+build already does, and its archive carries the two units. AbortController and AbortSignal need the EventTarget unit and
+timers, which an async_free archive doesn't link, and crashed at first use on Apple, so a library refuses them (SC4005).
+Upstream candidate.
+
+diff --git a/packages/compiler/src/backend/library-pack.test.ts b/packages/compiler/src/backend/library-pack.test.ts
+index b7f4bc338..38f2c9d3a 100644
+--- a/packages/compiler/src/backend/library-pack.test.ts
++++ b/packages/compiler/src/backend/library-pack.test.ts
+@@ -45,6 +45,8 @@ describe("library archive runtime gates", () => {
+       "dynBuffer",
+       "dynTier",
+       "mutableBuffers",
++      "declAdopt",
++      "classTestPrototype",
+     ] as const;
+     for (const gate of gates) {
+       expect(libraryArchiveFeatures({ ...base, [gate]: true }), gate).toEqual({
+diff --git a/packages/compiler/src/backend/library-pack.ts b/packages/compiler/src/backend/library-pack.ts
+index 1f920e29c..95787cde3 100644
+--- a/packages/compiler/src/backend/library-pack.ts
++++ b/packages/compiler/src/backend/library-pack.ts
+@@ -43,6 +43,8 @@ export function libraryArchiveFeatures(options: LibArchiveOptions): NativeLinkFe
+     // the SCR_FN_MEMBER_PROPS builds of scr_json.c and scr_dyn_invoke.c, the
+     // same pair the executable lane links.
+     ...(options.fnMemberProps === true ? { fnMemberProps: true } : {}),
++    ...(options.declAdopt === true ? { declAdopt: true } : {}),
++    ...(options.classTestPrototype === true ? { classTestPrototype: true } : {}),
+     dc: false,
+     dynAsync: false,
+     events: false,
+diff --git a/packages/compiler/src/backend/llvm/dyn.ts b/packages/compiler/src/backend/llvm/dyn.ts
+index 31d2c1507..2e8803915 100644
+--- a/packages/compiler/src/backend/llvm/dyn.ts
++++ b/packages/compiler/src/backend/llvm/dyn.ts
+@@ -3364,7 +3364,7 @@ export class LlDyn {
+    * node only when something else holds it.
+    *
+    * The plain helper itself where the program does not link the adoption
+-   * unit (a library), the type has no live capsule, or the adoption could
++   * unit, the type has no live capsule, or the adoption could
+    * reach a record without fields, which would lose its source's properties
+    * (adoptsAtTypedSlot). */
+   dynCheckAdoptingHelper(t: IrType, preserveRefs: boolean, borrowed: boolean): string {
+diff --git a/packages/compiler/src/backend/llvm/emitter.ts b/packages/compiler/src/backend/llvm/emitter.ts
+index 757c315d6..c8511a52c 100644
+--- a/packages/compiler/src/backend/llvm/emitter.ts
++++ b/packages/compiler/src/backend/llvm/emitter.ts
+@@ -3011,9 +3011,7 @@ export class LlEmitter {
+       checkedCollectionNew: (type) => checkedCollectionNewCall(this, type),
+       liveDynUnionRefAdapter: (type) => this.liveDynUnionRefAdapter(type),
+       declBoundary: () => this.mod.declBoundary === true,
+-      // A library's archive carries a fixed runtime selection without the
+-      // adoption unit (libraryArchiveFeatures): its conversions keep the copy.
+-      declAdopt: () => this.runtimeFeatures.declAdopt && this.mod.lib === undefined,
++      declAdopt: () => this.runtimeFeatures.declAdopt,
+       dynPromiseAdapter: (type) => this.dynPromiseAdapter(type),
+       isErrorClass: (name) => this.classMeta.get(name)?.root.def.name === "%Error",
+       classRootOf: (name) => this.classMeta.get(name)?.root.def.name,
+diff --git a/packages/compiler/src/backend/native/contracts.ts b/packages/compiler/src/backend/native/contracts.ts
+index 8b18f3e41..dacd28f22 100644
+--- a/packages/compiler/src/backend/native/contracts.ts
++++ b/packages/compiler/src/backend/native/contracts.ts
+@@ -564,6 +564,8 @@ export interface LibArchiveOptions {
+    * every cache tier keys it automatically; omitted = the classic
+    * archive, unchanged. */
+   threadInstances?: boolean;
++  declAdopt?: boolean;
++  classTestPrototype?: boolean;
+   /** IR-detected link gates (the compileC precedent, refusal-narrowed). */
+   dynInvoke?: boolean;
+   /** Buffer.prototype methods on checked-dynamic values: scr_bytes_dyn.c,
+diff --git a/packages/compiler/src/backend/native/library.ts b/packages/compiler/src/backend/native/library.ts
+index 9361f4498..0ae8437ee 100644
+--- a/packages/compiler/src/backend/native/library.ts
++++ b/packages/compiler/src/backend/native/library.ts
+@@ -123,6 +123,8 @@ export async function compileLibArchive(opts: LibArchiveOptions): Promise<void>
+     ...(opts.copying ? ["scr_copying.c"] : []),
+     ...(opts.recordSourceGet === true ? ["scr_record_source_get.c"] : []),
+     ...(opts.arrJoinStr === true ? ["scr_arr_join_str.c"] : []),
++    ...(opts.declAdopt === true ? ["scr_decl_adopt.c"] : []),
++    ...(opts.classTestPrototype === true ? ["scr_dyn_class_test.c"] : []),
+   ];
+   const cflags = [
+     "-std=c11",
+diff --git a/packages/compiler/src/index.ts b/packages/compiler/src/index.ts
+index 61fdde666..4fe640893 100644
+--- a/packages/compiler/src/index.ts
++++ b/packages/compiler/src/index.ts
+@@ -183,7 +183,7 @@ import {
+   updateSidecarIdentity,
+ } from "./library/sidecar.js";
+ import { type IrModule, type SrcLoc } from "./ir/ir.js";
+-import { jsObjectModelFact, moduleRuntimeFeatures } from "./ir/runtime-features.js";
++import { jsObjectModelFact } from "./ir/runtime-features.js";
+ import { serializeModuleParts } from "./ir/serialize.js";
+ import { readTextParts, writeTextParts } from "./text-parts.js";
+ import { validateModule } from "./ir/validate.js";
+@@ -2636,28 +2636,9 @@ async function compileTracked(
+  * program under emission "llvm" reports SC3001). */
+ 
+ function libraryNativeFeatures(mod: IrModule, backend: "llvm"): EarlyLibraryNativeFeatures {
+-  const features = moduleRuntimeFeatures(mod);
+   return {
+     backend,
+-    regex: features.regex,
+-    assert: features.assert,
+-    inspect: features.inspect,
+-    symbol: features.symbol,
+-    bigint: features.bigint,
+-    searchParams: features.searchParams,
+-    emitter: features.emitter,
+-    zlib: features.zlib,
+-    x509: features.x509,
+-    copying: features.copying,
+-    textDecoderLegacy: features.legacyTextDecoder,
+-    bigintBytes: features.bigintBytes,
+-    dynInvoke: features.dynInvoke,
+-    ...(features.recordSourceGet ? { recordSourceGet: true } : {}),
+-    ...(features.arrJoinStr ? { arrJoinStr: true } : {}),
+-    ...(features.dynBuffer ? { dynBuffer: true } : {}),
+-    ...(features.dynTier ? { dynTier: true } : {}),
+-    mutableBuffers: features.mutableBuffers,
+-    fnMemberProps: features.fnMemberProps,
++    ...executableLinkFeatures(mod),
+     ...(mod.lib?.identity !== undefined ? { buildId: mod.lib.identity.buildId } : {}),
+   };
+ }
+@@ -2724,6 +2705,7 @@ async function compileLibraryNative(
+       "SC3002",
+       nativeCodegenTargetRefusal() ?? "unsupported library target",
+     );
++  const { backend: _, buildId: __, ...linkFeatures } = features;
+   const archiveOptions: Parameters<typeof compileExternalCLibrary>[0] = {
+     cPath: llvmPath,
+     ...(programSource !== undefined ? { programSource } : {}),
+@@ -2740,25 +2722,7 @@ async function compileLibraryNative(
+     optimization: profile.optimization,
+     ...(localizeSymbols !== undefined ? { localizeSymbols } : {}),
+     ...(profile.instancePerThread ? { threadInstances: true } : {}),
+-    regex: features.regex,
+-    assert: features.assert,
+-    inspect: features.inspect,
+-    symbol: features.symbol,
+-    bigint: features.bigint,
+-    searchParams: features.searchParams,
+-    emitter: features.emitter,
+-    zlib: features.zlib,
+-    x509: features.x509,
+-    copying: features.copying,
+-    textDecoderLegacy: features.textDecoderLegacy,
+-    bigintBytes: features.bigintBytes,
+-    dynInvoke: features.dynInvoke,
+-    ...(features.recordSourceGet === true ? { recordSourceGet: true } : {}),
+-    ...(features.arrJoinStr === true ? { arrJoinStr: true } : {}),
+-    ...(features.dynBuffer === true ? { dynBuffer: true } : {}),
+-    ...(features.dynTier === true ? { dynTier: true } : {}),
+-    ...(features.mutableBuffers === true ? { mutableBuffers: true } : {}),
+-    ...(features.fnMemberProps === true ? { fnMemberProps: true } : {}),
++    ...linkFeatures,
+   };
+   if (packTarget !== null) await compilePackedLibrary(archiveOptions, packTarget);
+   else await compileExternalCLibrary(archiveOptions);
+diff --git a/packages/compiler/src/library/ir-policy.ts b/packages/compiler/src/library/ir-policy.ts
+index 99ac9e723..6cf1248c4 100644
+--- a/packages/compiler/src/library/ir-policy.ts
++++ b/packages/compiler/src/library/ir-policy.ts
+@@ -217,6 +217,7 @@ export function moduleLibAsyncSurface(mod: IrModule): { surface: string; loc: Sr
+     [features.pki, "asymmetric KeyObjects, generateKeyPair, sign and verify"],
+     [features.fetch, "fetch"],
+     [features.eventTarget, "the EventTarget surface"],
++    [features.abortSignal, "AbortController and AbortSignal"],
+     [features.nodeTest, "the node:test surface"],
+     [features.dynAsync, "the checked-dynamic async surface"],
+     [features.dc, "the diagnostics_channel surface"],
+diff --git a/packages/compiler/src/library/library-cache.test.ts b/packages/compiler/src/library/library-cache.test.ts
+index d58165946..1ca4cf558 100644
+--- a/packages/compiler/src/library/library-cache.test.ts
++++ b/packages/compiler/src/library/library-cache.test.ts
+@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "
+ import { tmpdir } from "node:os";
+ import { dirname, join } from "node:path";
+ import { afterEach, expect, test } from "vitest";
++import { noLinkFeatures } from "../backend/native-link-info-core.js";
+ import type { IrModule } from "../ir/ir.js";
+ import {
+   FrontendInputTracker,
+@@ -77,21 +78,8 @@ test("early library cache restores generated artifacts and metadata", async () =
+   });
+   const native = {
+     backend: "llvm" as const,
+-    regex: false,
++    ...noLinkFeatures(),
+     assert: true,
+-    inspect: false,
+-    symbol: false,
+-    bigint: false,
+-    searchParams: false,
+-    emitter: false,
+-    zlib: false,
+-    x509: false,
+-    copying: false,
+-    textDecoderLegacy: false,
+-    bigintBytes: false,
+-    mutableBuffers: false,
+-    dynInvoke: false,
+-    fnMemberProps: false,
+   };
+   await publishEarlyLibraryCache(f.root, f.options, {
+     llvmPath: f.llvmPath,
+@@ -133,22 +121,8 @@ test("early library cache publishes after creating a fresh output directory", as
+   await publishEarlyLibraryCache(cacheRoot, options, {
+     llvmPath,
+     native: {
+-      backend: "llvm",
+-      regex: false,
+-      assert: false,
+-      inspect: false,
+-      symbol: false,
+-      bigint: false,
+-      searchParams: false,
+-      emitter: false,
+-      zlib: false,
+-      x509: false,
+-      copying: false,
+-      textDecoderLegacy: false,
+-      bigintBytes: false,
+-      mutableBuffers: false,
+-      dynInvoke: false,
+-      fnMemberProps: false,
++      backend: "llvm" as const,
++      ...noLinkFeatures(),
+     },
+     frontend: tracker.snapshot(),
+   });
+@@ -167,22 +141,8 @@ test("early library cache hits refresh every payload's LRU time", async () => {
+     irPath: f.irPath,
+     sidecarPath: f.sidecarPath,
+     native: {
+-      backend: "llvm",
+-      regex: false,
+-      assert: false,
+-      inspect: false,
+-      symbol: false,
+-      bigint: false,
+-      searchParams: false,
+-      emitter: false,
+-      zlib: false,
+-      x509: false,
+-      copying: false,
+-      textDecoderLegacy: false,
+-      bigintBytes: false,
+-      mutableBuffers: false,
+-      dynInvoke: false,
+-      fnMemberProps: false,
++      backend: "llvm" as const,
++      ...noLinkFeatures(),
+     },
+     frontend: tracker.snapshot(),
+   });
+@@ -216,22 +176,8 @@ test("early library cache misses on source edits and newly-resolved candidates",
+     irPath: f.irPath,
+     sidecarPath: f.sidecarPath,
+     native: {
+-      backend: "llvm",
+-      regex: false,
+-      assert: false,
+-      inspect: false,
+-      symbol: false,
+-      bigint: false,
+-      searchParams: false,
+-      emitter: false,
+-      zlib: false,
+-      x509: false,
+-      copying: false,
+-      textDecoderLegacy: false,
+-      bigintBytes: false,
+-      mutableBuffers: false,
+-      dynInvoke: false,
+-      fnMemberProps: false,
++      backend: "llvm" as const,
++      ...noLinkFeatures(),
+     },
+     frontend: tracker.snapshot(),
+   });
+@@ -249,22 +195,8 @@ test("early library cache misses on source edits and newly-resolved candidates",
+     irPath: f.irPath,
+     sidecarPath: f.sidecarPath,
+     native: {
+-      backend: "llvm",
+-      regex: false,
+-      assert: false,
+-      inspect: false,
+-      symbol: false,
+-      bigint: false,
+-      searchParams: false,
+-      emitter: false,
+-      zlib: false,
+-      x509: false,
+-      copying: false,
+-      textDecoderLegacy: false,
+-      bigintBytes: false,
+-      mutableBuffers: false,
+-      dynInvoke: false,
+-      fnMemberProps: false,
++      backend: "llvm" as const,
++      ...noLinkFeatures(),
+     },
+     frontend: editedTracker.snapshot(),
+   });
+@@ -302,22 +234,8 @@ test("semantic library cache restores and rebases IR after a comment-only edit",
+     irPath: f.irPath,
+     sidecarPath: f.sidecarPath,
+     native: {
+-      backend: "llvm",
+-      regex: false,
+-      assert: false,
+-      inspect: false,
+-      symbol: false,
+-      bigint: false,
+-      searchParams: false,
+-      emitter: false,
+-      zlib: false,
+-      x509: false,
+-      copying: false,
+-      textDecoderLegacy: false,
+-      bigintBytes: false,
+-      mutableBuffers: false,
+-      dynInvoke: false,
+-      fnMemberProps: false,
++      backend: "llvm" as const,
++      ...noLinkFeatures(),
+     },
+     frontend: tracker.snapshot(),
+     semantic: { mod: semanticMod, sources: new Map([[f.source, sourceBefore]]) },
+@@ -369,22 +287,8 @@ test("semantic library cache refuses token and directive edits", async () => {
+     irPath: f.irPath,
+     sidecarPath: f.sidecarPath,
+     native: {
+-      backend: "llvm",
+-      regex: false,
+-      assert: false,
+-      inspect: false,
+-      symbol: false,
+-      bigint: false,
+-      searchParams: false,
+-      emitter: false,
+-      zlib: false,
+-      x509: false,
+-      copying: false,
+-      textDecoderLegacy: false,
+-      bigintBytes: false,
+-      mutableBuffers: false,
+-      dynInvoke: false,
+-      fnMemberProps: false,
++      backend: "llvm" as const,
++      ...noLinkFeatures(),
+     },
+     frontend: tracker.snapshot(),
+     semantic: { mod: semanticMod, sources: new Map([[f.source, sourceBefore]]) },
+@@ -421,22 +325,8 @@ test("semantic LLVM cache accepts comment edits that shift source lines", async
+     irPath: f.irPath,
+     sidecarPath: f.sidecarPath,
+     native: {
+-      backend: "llvm",
+-      regex: false,
+-      assert: false,
+-      inspect: false,
+-      symbol: false,
+-      bigint: false,
+-      searchParams: false,
+-      emitter: false,
+-      zlib: false,
+-      x509: false,
+-      copying: false,
+-      textDecoderLegacy: false,
+-      bigintBytes: false,
+-      mutableBuffers: false,
+-      dynInvoke: false,
+-      fnMemberProps: false,
++      backend: "llvm" as const,
++      ...noLinkFeatures(),
+     },
+     frontend: tracker.snapshot(),
+     semantic: { mod: semanticMod, sources: new Map([[f.source, sourceBefore]]) },
+@@ -463,22 +353,8 @@ test("semantic LLVM cache accepts line separator normalization", async () => {
+       irPath: f.irPath,
+       sidecarPath: f.sidecarPath,
+       native: {
+-        backend: "llvm",
+-        regex: false,
+-        assert: false,
+-        inspect: false,
+-        symbol: false,
+-        bigint: false,
+-        searchParams: false,
+-        emitter: false,
+-        zlib: false,
+-        x509: false,
+-        copying: false,
+-        textDecoderLegacy: false,
+-        bigintBytes: false,
+-        mutableBuffers: false,
+-        dynInvoke: false,
+-        fnMemberProps: false,
++        backend: "llvm" as const,
++        ...noLinkFeatures(),
+       },
+       frontend: tracker.snapshot(),
+       semantic: {
+@@ -528,22 +404,8 @@ test("semantic LLVM cache rebases comment edits in multi-source graphs", async (
+     irPath: f.irPath,
+     sidecarPath: f.sidecarPath,
+     native: {
+-      backend: "llvm",
+-      regex: false,
+-      assert: false,
+-      inspect: false,
+-      symbol: false,
+-      bigint: false,
+-      searchParams: false,
+-      emitter: false,
+-      zlib: false,
+-      x509: false,
+-      copying: false,
+-      textDecoderLegacy: false,
+-      bigintBytes: false,
+-      mutableBuffers: false,
+-      dynInvoke: false,
+-      fnMemberProps: false,
++      backend: "llvm" as const,
++      ...noLinkFeatures(),
+     },
+     frontend: tracker.snapshot(),
+     semantic: {
+@@ -571,22 +433,8 @@ test("early library cache is separated by the host Node version", async () => {
+     irPath: f.irPath,
+     sidecarPath: f.sidecarPath,
+     native: {
+-      backend: "llvm",
+-      regex: false,
+-      assert: false,
+-      inspect: false,
+-      symbol: false,
+-      bigint: false,
+-      searchParams: false,
+-      emitter: false,
+-      zlib: false,
+-      x509: false,
+-      copying: false,
+-      textDecoderLegacy: false,
+-      bigintBytes: false,
+-      mutableBuffers: false,
+-      dynInvoke: false,
+-      fnMemberProps: false,
++      backend: "llvm" as const,
++      ...noLinkFeatures(),
+     },
+     frontend: tracker.snapshot(),
+   });
+@@ -606,22 +454,8 @@ test("early library cache rejects corrupted artifacts and metadata", async () =>
+     irPath: f.irPath,
+     sidecarPath: f.sidecarPath,
+     native: {
+-      backend: "llvm",
+-      regex: false,
+-      assert: false,
+-      inspect: false,
+-      symbol: false,
+-      bigint: false,
+-      searchParams: false,
+-      emitter: false,
+-      zlib: false,
+-      x509: false,
+-      copying: false,
+-      textDecoderLegacy: false,
+-      bigintBytes: false,
+-      mutableBuffers: false,
+-      dynInvoke: false,
+-      fnMemberProps: false,
++      backend: "llvm" as const,
++      ...noLinkFeatures(),
+     },
+     frontend: tracker.snapshot(),
+   });
+@@ -645,21 +479,7 @@ test("disabled early library cache performs no reads or writes", async () => {
+     sidecarPath: f.sidecarPath,
+     native: {
+       backend: "llvm" as const,
+-      regex: false,
+-      assert: false,
+-      inspect: false,
+-      symbol: false,
+-      bigint: false,
+-      searchParams: false,
+-      emitter: false,
+-      zlib: false,
+-      x509: false,
+-      copying: false,
+-      textDecoderLegacy: false,
+-      bigintBytes: false,
+-      mutableBuffers: false,
+-      dynInvoke: false,
+-      fnMemberProps: false,
++      ...noLinkFeatures(),
+     },
+     frontend: tracker.snapshot(),
+   };
+diff --git a/packages/compiler/src/library/library-cache.ts b/packages/compiler/src/library/library-cache.ts
+index f5d63da0a..5522e4948 100644
+--- a/packages/compiler/src/library/library-cache.ts
++++ b/packages/compiler/src/library/library-cache.ts
+@@ -5,6 +5,10 @@ import { deserialize as deserializeV8, serialize as serializeV8 } from "node:v8"
+ import { gzip, gunzip } from "node:zlib";
+ import type { IrModule } from "../ir/ir.js";
+ import { IR_VERSION } from "../ir/serialize.js";
++import {
++  REQUIRED_LINK_FEATURES,
++  type NativeLinkFeatures,
++} from "../backend/native-link-info-core.js";
+ import {
+   frontendInputsSemanticallyMatch,
+   frontendInputsStillMatch,
+@@ -62,42 +66,14 @@ interface EarlyLibraryCacheStamp {
+   integrity: string;
+ }
+ 
+-export interface EarlyLibraryNativeFeatures {
++/** The link features of the library's program (executableLinkFeatures, as the
++ * native lane builds them); libraryArchiveFeatures keeps the ones a library
++ * archive carries. */
++export type EarlyLibraryNativeFeatures = NativeLinkFeatures & {
+   backend: "llvm";
+-  dynInvoke: boolean;
+-  /** Buffer.prototype methods on checked-dynamic values (scr_bytes_dyn.c). */
+-  dynBuffer?: boolean;
+-  dynTier?: boolean;
+-  regex: boolean;
+-  assert: boolean;
+-  inspect: boolean;
+-  symbol: boolean;
+-  bigint: boolean;
+-  searchParams: boolean;
+-  emitter: boolean;
+-  zlib: boolean;
+-  x509: boolean;
+-  copying: boolean;
+-  textDecoderLegacy: boolean;
+-  bigintBytes: boolean;
+-  /** The kept-source read of a record-to-record conversion
+-   * (scr_record_source_get.c). Absent (false) otherwise. */
+-  recordSourceGet?: boolean;
+-  /** A join of an array of strings (scr_arr_join_str.c). Absent (false)
+-   * otherwise. */
+-  arrJoinStr?: boolean;
+-  /** The buffer views registry (scr_js_buffers.c) and the archive's
+-   * JavaScript object model build of its bytes and json units. */
+-  mutableBuffers: boolean;
+-  /** A function's own call/apply/bind and the other inherited members a
+-   * data property shadows (SCR_FN_MEMBER_PROPS, the scr_json.c and
+-   * scr_dyn_invoke.c builds). An exported function that defines one runs it
+-   * inside the archive, so the library selects the same build the
+-   * executable lane does. */
+-  fnMemberProps: boolean;
+   /** Volatile exact-source build identity emitted from the tiny identity TU. */
+   buildId?: string;
+-}
++};
+ 
+ export interface EarlyLibraryCacheOptions {
+   profilePath: string;
+@@ -141,23 +117,7 @@ export interface SemanticLibraryCacheHit {
+   changedSources: string[];
+ }
+ 
+-const BOOLEAN_NATIVE_KEYS = [
+-  "dynInvoke",
+-  "regex",
+-  "assert",
+-  "inspect",
+-  "symbol",
+-  "bigint",
+-  "searchParams",
+-  "emitter",
+-  "zlib",
+-  "x509",
+-  "copying",
+-  "textDecoderLegacy",
+-  "bigintBytes",
+-  "mutableBuffers",
+-  "fnMemberProps",
+-] as const satisfies readonly (keyof EarlyLibraryNativeFeatures)[];
++const BOOLEAN_NATIVE_KEYS: readonly (keyof EarlyLibraryNativeFeatures)[] = REQUIRED_LINK_FEATURES;
+ 
+ function validNativeFeatures(value: unknown): value is EarlyLibraryNativeFeatures {
+   return validSharedNativeFeatures<EarlyLibraryNativeFeatures>(
+diff --git a/packages/runtime-pack-common/library-matrix.mjs b/packages/runtime-pack-common/library-matrix.mjs
+index 625f7dfad..9ea16a9f9 100644
+--- a/packages/runtime-pack-common/library-matrix.mjs
++++ b/packages/runtime-pack-common/library-matrix.mjs
+@@ -45,6 +45,14 @@ export function withLibraryRuntimeFlavors(matrix) {
+     // calls scr_arr_join_str, so the library flavors carry the same optional
+     // unit the executable flavors compile.
+     "scr_arr_join_str.c",
++    // A checked cast of a dynamic value to a declared type.
++    "scr_decl_adopt.c",
++    // A class test's prototype read, as of `instanceof` on a dynamic value.
++    "scr_dyn_class_test.c",
++    // AbortController and AbortSignal without the fetch transport, over
++    // the EventTarget unit their listeners use.
++    "scr_abort.c",
++    "scr_event_target.c",
+   ]);
+   const libraryUnits = [
+     ...matrix.runtime_units.filter(
+diff --git a/tests/harness/library-asyncfree.test.ts b/tests/harness/library-asyncfree.test.ts
+index 8ac18cd71..3b9022f93 100644
+--- a/tests/harness/library-asyncfree.test.ts
++++ b/tests/harness/library-asyncfree.test.ts
+@@ -73,6 +73,16 @@ describe("async_free detection over the IR", () => {
+     );
+   });
+ 
++  // AbortSignal's listeners and timeout ride the EventTarget unit and the
++  // timers, which an async_free archive does not link.
++  test("AbortController refuses with EventTarget", async () => {
++    expect(
++      await surfaceOf(
++        "abort",
++        `const c = new AbortController();\nc.abort();\nconsole.log(c.signal.aborted);\n`,
++      ),
++    ).toContain("AbortController");
++  });
+   test("the event-loop metrics refuse", async () => {
+     expect(
+       await surfaceOf(
+diff --git a/tests/harness/library-mode.test.ts b/tests/harness/library-mode.test.ts
+index 5e2f0c070..52801ab31 100644
+--- a/tests/harness/library-mode.test.ts
++++ b/tests/harness/library-mode.test.ts
+@@ -76,8 +76,7 @@
+  *                           non-function value as what it is)
+  */
+ import { execFileSync, spawnSync } from "node:child_process";
+-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+-import { join } from "node:path";
++import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+ import { describe, expect, test } from "vitest";
+ import { compileLibrary } from "@scriptc/compiler";
+ 
+@@ -311,6 +310,17 @@ wrap empty: len 2 bytes 60 62
+     expect(run.stdout).toBe(BUFFERS_EXPECTED);
+   });
+ 
++  /* ── dynamic values into declared types: the units they name link ────── */
++
++  test("casts, typed slots and instanceof over dynamic values link and answer as Node", async () => {
++    const { archive, outDir } = await buildLibrary("dynamic-units", emission);
++    const probe = buildProbe("dynamic-units", archive, outDir);
++    const run = runProbe(probe);
++    expect(run.signal).toBeNull();
++    expect(run.status).toBe(0);
++    expect(run.stdout).toBe(`cast shares: true\nslot shares: true\nclass test: true\n`);
++  });
++
+   /* ── K15: export facades — a re-exported function is an export ───────── */
+ 
+   test("K15: re-export facades supply the entry's exports (Node order and state)", async () => {
+@@ -681,6 +691,15 @@ survived, sink_calls=1
+     expect(run.stdout).toBe("run: 40000\n".repeat(3));
+   });
+ 
++  platformTest("K10: casts and instanceof over dynamic values link under ASan", async () => {
++    const { archive, outDir } = await buildLibrary("dynamic-units", emission, { sanitize: true });
++    const probe = buildProbe("dynamic-units", archive, outDir, { sanitize: true });
++    const run = runProbe(probe);
++    expect(run.signal).toBeNull();
++    expect(run.status).toBe(0);
++    expect(run.stdout).toBe(`cast shares: true\nslot shares: true\nclass test: true\n`);
++  });
++
+   platformTest("K10: K5/K7 under ASan", async () => {
+     const { archive, outDir } = await buildLibrary("traps", emission, { sanitize: true });
+     const probe = buildProbe("traps", archive, outDir, { sanitize: true });
+diff --git a/tests/library-mode/dynamic-units/main.ts b/tests/library-mode/dynamic-units/main.ts
+new file mode 100644
+index 000000000..6b738611a
+--- /dev/null
++++ b/tests/library-mode/dynamic-units/main.ts
+@@ -0,0 +1,32 @@
++// Dynamic values crossing into declared types: each export names a runtime
++// unit the library archive links only when the program reaches it.
++interface Note {
++  title: string;
++  tags: string[];
++}
++
++class Problem extends Error {}
++
++// A data literal in an untyped context is built dynamic; its cast to Note
++// adopts it (scr_decl_adopt.c), so both names hold one object.
++export function castShares(): boolean {
++  const data: unknown = { title: "milk", tags: ["a"] };
++  const note = data as Note;
++  note.tags.push("b");
++  return (data as Note).tags.length === 2;
++}
++
++// A typed slot taking a dynamic value keeps one identity with it, as in Node.
++export function slotShares(): boolean {
++  const raw: any = JSON.parse('{"title":"milk","tags":["a"]}');
++  const note: Note = raw;
++  raw.tags.push("b");
++  note.title = "eggs";
++  return raw.title === "eggs" && note.tags.length === 2;
++}
++
++// instanceof on a dynamic value walks its prototype (scr_dyn_class_test.c).
++export function classTest(): boolean {
++  const value: unknown = JSON.parse('{"message":"x"}');
++  return !(value instanceof Problem) && new Problem("x") instanceof Error;
++}
+diff --git a/tests/library-mode/dynamic-units/probe.c b/tests/library-mode/dynamic-units/probe.c
+new file mode 100644
+index 000000000..fba327c89
+--- /dev/null
++++ b/tests/library-mode/dynamic-units/probe.c
+@@ -0,0 +1,26 @@
++/* Dynamic-unit probe: each export reaches a runtime unit that the archive
++ * carries only when the program names it. The probe links (the archive has
++ * every unit it calls) and each answer is Node's. */
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++
++extern void kd_init(void);
++extern void kd_set_panic_sink(void (*fn)(void *, const uint8_t *, size_t, uint64_t), void *ctx);
++extern bool kd_cast_shares(void);
++extern bool kd_slot_shares(void);
++extern bool kd_class_test(void);
++
++static void sink(void *ctx, const uint8_t *msg, size_t len, uint64_t addr) {
++  (void)ctx; (void)addr;
++  printf("UNEXPECTED SINK: %.*s\n", (int)len, (const char *)msg);
++}
++
++int main(void) {
++  kd_set_panic_sink(sink, NULL);
++  kd_init();
++  printf("cast shares: %s\n", kd_cast_shares() ? "true" : "false");
++  printf("slot shares: %s\n", kd_slot_shares() ? "true" : "false");
++  printf("class test: %s\n", kd_class_test() ? "true" : "false");
++  return 0;
++}
+diff --git a/tests/library-mode/dynamic-units/profile.json b/tests/library-mode/dynamic-units/profile.json
+new file mode 100644
+index 000000000..0516b4bcd
+--- /dev/null
++++ b/tests/library-mode/dynamic-units/profile.json
+@@ -0,0 +1,18 @@
++{
++  "profile_format": 1,
++  "name": "conformance-dynamic-units",
++  "entry": "main.ts",
++  "emission": "llvm",
++  "abi": {
++    "prefix": "kd_",
++    "init_symbol": "kd_init",
++    "sink_register_symbol": "kd_set_panic_sink",
++    "collect_symbol": "kd_collect",
++    "result_reset_symbol": null
++  },
++  "exports": [
++    { "export": "castShares", "symbol": "kd_cast_shares", "params": [], "returns": "bool" },
++    { "export": "slotShares", "symbol": "kd_slot_shares", "params": [], "returns": "bool" },
++    { "export": "classTest", "symbol": "kd_class_test", "params": [], "returns": "bool" }
++  ]
++}

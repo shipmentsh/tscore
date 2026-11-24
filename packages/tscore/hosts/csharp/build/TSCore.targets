@@ -1,0 +1,19 @@
+<Project>
+  <!-- Builds the app's core before C# compiles: its C# API into obj/, and <name>.dll beside the app. -->
+  <Target Name="TSCore" BeforeTargets="BeforeBuild">
+    <PropertyGroup>
+      <TSCoreRoot Condition="'$(TSCoreRoot)' == ''">$([MSBuild]::GetDirectoryNameOfFileAbove($(MSBuildProjectDirectory), package.json))</TSCoreRoot>
+      <TSCoreCli Condition="'$(TSCoreCli)' == ''">$(TSCoreRoot)\node_modules\tscore\dist\index.mjs</TSCoreCli>
+      <TSCoreNamespace Condition="'$(TSCoreNamespace)' == ''">$(RootNamespace)</TSCoreNamespace>
+      <!-- No trailing slash: in a quoted argument, \" would escape the closing quote. -->
+      <TSCoreOut>$([System.IO.Path]::Combine($(MSBuildProjectDirectory), $(IntermediateOutputPath), tscore))</TSCoreOut>
+      <TSCoreRelease Condition="'$(Configuration)' == 'Release'">--release</TSCoreRelease>
+    </PropertyGroup>
+    <Exec Command="node &quot;$(TSCoreCli)&quot; build --target windows --csharp &quot;$(TSCoreOut)&quot; --namespace $(TSCoreNamespace) --dll &quot;$(TSCoreOut)&quot; $(TSCoreRelease)" WorkingDirectory="$(TSCoreRoot)" />
+    <ItemGroup>
+      <Compile Include="$(TSCoreOut)\*.cs" />
+      <TSCoreLibrary Include="$(TSCoreOut)\*.dll" />
+      <Content Include="@(TSCoreLibrary)" CopyToOutputDirectory="PreserveNewest" Link="%(TSCoreLibrary.Filename)%(TSCoreLibrary.Extension)" />
+    </ItemGroup>
+  </Target>
+</Project>

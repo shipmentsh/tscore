@@ -1,0 +1,609 @@
+Fewer requests to the checker.
+
+Lowering asks the checker about types one request at a time, a fifth of an incremental build. The facade now answers
+from a declaration what an anonymous type's declaration says in full: which signatures and index signatures it has,
+whether it has properties, whether it's an array or array-like. Aliases are kept, the contract and native-view passes
+batch their names, node:inspect's census skips a program that never names inspect, and declaration twins are found by
+file name. A 15,000-line core asks 16,400 times instead of 22,300, for the same IR. Upstream candidate.
+
+diff --git a/packages/compiler/src/frontend/contract-types.ts b/packages/compiler/src/frontend/contract-types.ts
+index 957dd15e5..2e5e0c6bb 100644
+--- a/packages/compiler/src/frontend/contract-types.ts
++++ b/packages/compiler/src/frontend/contract-types.ts
+@@ -440,6 +440,25 @@ export function collectContractAnnotations(
+   const interesting = contractFiles(checker, files);
+   for (const sf of files) {
+     if (!interesting.has(sf)) continue;
++    // The names markerOf and markerOfHeritage ask for, in one request.
++    const names: ts.Node[] = [];
++    ts.walkPreorder(
++      sf,
++      (node) => {
++        const reference = ts.isTypeReferenceNode(node);
++        const name = reference
++          ? node.typeName
++          : isHeritageElement(node)
++            ? node.expression
++            : undefined;
++        if (ts.isIdentifier(name)) names.push(name);
++        else if (ts.isQualifiedName(name) && ts.isIdentifier(name.left)) names.push(name.left);
++        else if (ts.isPropertyAccessExpression(name) && ts.isIdentifier(name.expression))
++          names.push(name.expression);
++      },
++      kinds,
++    );
++    checker.prefetchSymbolsAtExact(names);
+     ts.walkPreorder(
+       sf,
+       (node) => {
+diff --git a/packages/compiler/src/frontend/lowering/inspect-tables.ts b/packages/compiler/src/frontend/lowering/inspect-tables.ts
+index 4d29f3cbe..6a8b18aa8 100644
+--- a/packages/compiler/src/frontend/lowering/inspect-tables.ts
++++ b/packages/compiler/src/frontend/lowering/inspect-tables.ts
+@@ -81,11 +81,33 @@ function unreachableUse(node: ts.Node): boolean {
+   return false;
+ }
+ 
++/** Whether a file spells the name `inspect`. Every way to the value spells it
++ * in some file of the program: the member an import or a destructured require
++ * names, or the member a namespace access reads. Resolving an identifier
++ * asks the checker, so a program without the name asks nothing. */
++function namesInspect(file: ts.SourceFile): boolean {
++  let found = false;
++  ts.walkPreorder(file, (node) => {
++    if (
++      (ts.isIdentifier(node) ||
++        ts.isStringLiteral(node) ||
++        ts.isNoSubstitutionTemplateLiteral(node)) &&
++      node.text === "inspect"
++    ) {
++      found = true;
++      return "stop";
++    }
++    return undefined;
++  });
++  return found;
++}
++
+ /** Whether any source file of the program reads the inspect value in a
+  * position that can reach its tables. */
+ function census(lowerer: Lowerer): boolean {
+-  for (const file of lowerer.program.getSourceFiles()) {
+-    if (file.isDeclarationFile) continue;
++  const files = lowerer.program.getSourceFiles().filter((file) => !file.isDeclarationFile);
++  if (!files.some(namesInspect)) return false;
++  for (const file of files) {
+     let found = false;
+     // The walk is iterative: an expression nested thousands of levels deep
+     // must not overflow the JS stack before the expression lowering's own
+diff --git a/packages/compiler/src/frontend/lowering/lowerer.ts b/packages/compiler/src/frontend/lowering/lowerer.ts
+index 4035e7a24..9610bd09a 100644
+--- a/packages/compiler/src/frontend/lowering/lowerer.ts
++++ b/packages/compiler/src/frontend/lowering/lowerer.ts
+@@ -2998,8 +2998,7 @@ function jsArgumentsFunctionType(lowerer: Lowerer, t: ts.Type): IrType | null {
+   if (
+     sigs.length !== 1 ||
+     sigs[0]!.getTypeParameters().length !== 0 ||
+-    lowerer.checker.getConstructSignatures(t).length !== 0 ||
+-    lowerer.checker.getPropertiesOfType(t).length !== 0
++    lowerer.checker.getConstructSignatures(t).length !== 0
+   )
+     return null;
+   const decl = sigs[0]!.declaration;
+@@ -3010,7 +3009,8 @@ function jsArgumentsFunctionType(lowerer: Lowerer, t: ts.Type): IrType | null {
+       ts.isFunctionExpression(decl) ||
+       ts.isArrowFunction(decl)
+     ) ||
+-    !isJsSourceFile(ts.getSourceFileOfNode(decl))
++    !isJsSourceFile(ts.getSourceFileOfNode(decl)) ||
++    lowerer.checker.getPropertiesOfType(t).length !== 0
+   )
+     return null;
+   const hasRest = decl.parameters.nodes.some((p) => p.dotDotDotToken !== undefined);
+@@ -13430,6 +13430,22 @@ export class Lowerer {
+         if (from === null) keys.add("*");
+         else collect(mapped(from));
+       };
++      /** The values `node` places where a contextual type says what they
++       * convert to. */
++      const placed = (node: ts.Node): readonly ts.Expression[] => {
++        if ((ts.isReturnStatement(node) || ts.isYieldExpression(node)) && node.expression)
++          return [node.expression];
++        if (ts.isCallExpression(node) || ts.isNewExpression(node))
++          return standardLibraryReader(node) ? [] : (node.arguments?.nodes ?? []);
++        if (ts.isPropertyAssignment(node)) return [node.initializer];
++        if (ts.isShorthandPropertyAssignment(node)) return [node.name as ts.Expression];
++        if (ts.isArrayLiteralExpression(node))
++          return node.elements.nodes.filter(
++            (element) => !ts.isSpreadElement(element) && !ts.isOmittedExpression(element),
++          );
++        if (ts.isArrowFunction(node) && !ts.isBlock(node.body)) return [node.body as ts.Expression];
++        return [];
++      };
+       const visit = (node: ts.Node): void => {
+         if (ts.isAsExpression(node) || ts.isTypeAssertion(node))
+           flow(node.expression, typeOrNull(node));
+@@ -13438,28 +13454,20 @@ export class Lowerer {
+         else if (initializedBinding(node)) flow(node.initializer!, typeOrNull(node.name ?? node));
+         else if (ts.isBinaryExpression(node) && assignmentOperators.has(node.operatorToken.kind))
+           flow(node.right, typeOrNull(node.left));
+-        else if (ts.isReturnStatement(node) && node.expression)
+-          flow(node.expression, contextualOrNull(node.expression));
+-        else if (ts.isYieldExpression(node) && node.expression)
+-          flow(node.expression, contextualOrNull(node.expression));
+         // A thrown value reaches a catch binding, which is dynamic.
+         else if (ts.isThrowStatement(node)) flow(node.expression, null);
+-        else if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
+-          if (!standardLibraryReader(node))
+-            for (const arg of node.arguments?.nodes ?? [])
+-              flow(ts.isSpreadElement(arg) ? arg.expression : arg, contextualOrNull(arg));
+-        } else if (ts.isPropertyAssignment(node))
+-          flow(node.initializer, contextualOrNull(node.initializer));
+-        else if (ts.isShorthandPropertyAssignment(node)) {
+-          const name = node.name as ts.Expression;
+-          flow(name, contextualOrNull(name));
+-        } else if (ts.isArrayLiteralExpression(node)) {
+-          for (const element of node.elements.nodes)
+-            if (!ts.isSpreadElement(element) && !ts.isOmittedExpression(element))
+-              flow(element, contextualOrNull(element));
+-        } else if (ts.isArrowFunction(node) && !ts.isBlock(node.body))
+-          flow(node.body as ts.Expression, contextualOrNull(node.body as ts.Expression));
++        else
++          for (const value of placed(node))
++            flow(ts.isSpreadElement(value) ? value.expression : value, contextualOrNull(value));
+       };
++      // Every placed value's contextual type, in the order the walk asks.
++      const values: ts.Expression[] = [];
++      for (const sf of sourceFiles)
++        ts.walkPreorder(sf, (node) => {
++          values.push(...panicSafe(() => placed(node), []));
++          return undefined;
++        });
++      panicSafe(() => this.checker.prefetchContextualTypes(values), undefined);
+       for (const sf of sourceFiles)
+         ts.walkPreorder(sf, (node) => {
+           // A checker panic hides this conversion: any array.
+diff --git a/packages/compiler/src/frontend/program.ts b/packages/compiler/src/frontend/program.ts
+index 668ade90b..f2b40903a 100644
+--- a/packages/compiler/src/frontend/program.ts
++++ b/packages/compiler/src/frontend/program.ts
+@@ -1050,9 +1050,8 @@ function externalTypeFileClosure7(
+  * as a root. */
+ function declarationTwinRoots7(program: ts.Program): string[] {
+   const roots: string[] = [];
+-  for (const sf of program.getSourceFiles()) {
+-    if (!sf.isDeclarationFile) continue;
+-    const sibling = projectDtsRuntimeSibling(sf.fileName);
++  for (const name of program.getSourceFileNames()) {
++    const sibling = projectDtsRuntimeSibling(name);
+     if (sibling !== null) roots.push(sibling);
+   }
+   return roots;
+diff --git a/packages/compiler/src/frontend/ts7/checker-cache.ts b/packages/compiler/src/frontend/ts7/checker-cache.ts
+index 1613272e1..8b91f1897 100644
+--- a/packages/compiler/src/frontend/ts7/checker-cache.ts
++++ b/packages/compiler/src/frontend/ts7/checker-cache.ts
+@@ -22,6 +22,7 @@ export class CheckerCache {
+   readonly signatureFromDeclaration = new Map<Node, Signature | undefined>();
+   readonly typeOfSymbol = new Map<Ts7Symbol, Type | undefined>();
+   readonly aliasedSymbol = new Map<Ts7Symbol, Ts7Symbol>();
++  readonly immediateAliasedSymbol = new Map<Ts7Symbol, Ts7Symbol | undefined>();
+   readonly declaredTypeOfSymbol = new Map<Ts7Symbol, Type>();
+   readonly baseTypeOfLiteral = new Map<Type, Type>();
+   readonly baseTypesOf = new Map<InterfaceType, readonly Type[]>();
+@@ -65,6 +66,7 @@ export class CheckerCache {
+     this.signatureFromDeclaration.clear();
+     this.typeOfSymbol.clear();
+     this.aliasedSymbol.clear();
++    this.immediateAliasedSymbol.clear();
+     this.declaredTypeOfSymbol.clear();
+     this.baseTypeOfLiteral.clear();
+     this.baseTypesOf.clear();
+diff --git a/packages/compiler/src/frontend/ts7/checker.test.ts b/packages/compiler/src/frontend/ts7/checker.test.ts
+index d9ed40898..88436031d 100644
+--- a/packages/compiler/src/frontend/ts7/checker.test.ts
++++ b/packages/compiler/src/frontend/ts7/checker.test.ts
+@@ -10,7 +10,7 @@ import { ts7Executable } from "./rpc-api.js";
+ import { ts7TestServers, type Ts7TestServer } from "./test-servers.js";
+ import { Ts7Session } from "./session.js";
+ import { SemanticChecker } from "./semantic-checker.js";
+-import { SemanticSnapshot } from "./semantic-model.js";
++import { SemanticSnapshot, symbolNameOf } from "./semantic-model.js";
+ import { SignatureKind, SymbolFlags, SyntaxKind, TypeFlags } from "./enums.js";
+ import { createProgram, Ts7Host } from "./program-adapter.js";
+ import type { AstNode } from "./ast-node.js";
+@@ -536,3 +536,102 @@ for (const server of servers)
+       h.close();
+     }
+   });
++
++for (const server of servers)
++  test(`answers read from a declaration are the checker's (${server.name})`, () => {
++    const shapes = [
++      "{ a: number }",
++      "{ a?: string; 'b-c': number; 1: boolean }",
++      "{ length: number }",
++      "{ length: number; [index: number]: string }",
++      "{ [key: string]: number }",
++      "{ [key: `x${string}`]: number; a: string }",
++      "{ (): void }",
++      "{ (): void; a: number }",
++      "{ new (): Date }",
++      "{ new (a: number): Date; (): string }",
++      "{ method(a: number): void; get got(): string }",
++      "{ [Symbol.iterator](): Iterator<number> }",
++      "{}",
++      "() => void",
++      "new () => Date",
++      "<T>(value: T) => T[]",
++      "(() => void) | undefined",
++      "(() => void) | null | { a: number }",
++      "{ a: number } | { b: string }",
++      "(() => void) & { a: number }",
++      "Pick<{ a: number; b: string }, 'a'>",
++      "Record<string, number>",
++      "Record<'a' | 'length', number>",
++      "Partial<{ (): void; a: number }>",
++      "number[]",
++      "readonly string[]",
++      "[number, string]",
++      "Array<() => void>",
++      "Own",
++      "Map<string, number>",
++      "Promise<void>",
++      "string",
++      "object",
++    ];
++    const values = [
++      "{ a: 1, 'b': 2, 3: 4 }",
++      "{ length: 1 }",
++      "{ ...{ length: 1, a: 2 } }",
++      "{ ['len' + 'gth']: 1 }",
++      "{ method() {}, get got() { return 1 } }",
++      "() => 1",
++      "function () {}",
++      "class { static made = 1 }",
++      "generic<string>",
++      "[1, 'two']",
++      "Object.assign(() => 1, { a: 1 })",
++    ];
++    const h = connect(server, {
++      "tsconfig.json": config,
++      "main.ts": [
++        "interface Own { a: number; (): void; new (): Date }",
++        "function generic<T>(value: T): { (): T } { return () => value }",
++        "namespace generic { export const a = 1 }",
++        "enum Choice { A, B }",
++        "export {};",
++        ...shapes.map((shape, i) => `declare const shape${i}: ${shape};`),
++        ...values.map((value, i) => `const value${i} = ${value};`),
++      ].join("\n"),
++    });
++    try {
++      const snapshot = h.session.updateSnapshot({ openProjects: [h.path("tsconfig.json")] });
++      const project = snapshot.getProjects()[0]!;
++      const root = project.program.getSourceFile(h.path("main.ts"))!;
++      const raw = project.checker;
++      const names = [
++        ...shapes.map((_, i) => `shape${i}`),
++        ...values.map((_, i) => `value${i}`),
++        "Own",
++        "generic",
++        "Choice",
++      ];
++      // Constituents once loaded give answers of their own, so each type is
++      // asked before and after.
++      for (const loaded of [false, true]) {
++        const facade = new CheckerFacade(raw);
++        for (const name of names) {
++          const type = facade.getTypeAtLocation(declaration(root, name).name!);
++          if (loaded && (type.flags & TypeFlags.UnionOrIntersection) !== 0) type.getTypes();
++          const answers = (checker: CheckerFacade | typeof raw) => ({
++            name,
++            call: checker.getSignaturesOfType(type, SignatureKind.Call).length,
++            construct: checker.getSignaturesOfType(type, SignatureKind.Construct).length,
++            properties: checker.getPropertiesOfType(type).map((symbol) => symbolNameOf(symbol)),
++            indexes: checker.getIndexInfosOfType(type).length,
++            array: checker.isArrayType(type),
++            arrayLike: checker.isArrayLikeType(type),
++          });
++          expect(answers(facade)).toEqual(answers(raw));
++        }
++      }
++      snapshot.dispose();
++    } finally {
++      h.close();
++    }
++  });
+diff --git a/packages/compiler/src/frontend/ts7/checker.ts b/packages/compiler/src/frontend/ts7/checker.ts
+index 67987118c..46ec40ca1 100644
+--- a/packages/compiler/src/frontend/ts7/checker.ts
++++ b/packages/compiler/src/frontend/ts7/checker.ts
+@@ -28,9 +28,11 @@ import { CheckerCache } from "./checker-cache.js";
+  *    type.flags plus the intrinsic-type singletons for the literal kinds
+  *    5.9.3 maps to intrinsics (string/number/bigint/boolean literals), with
+  *    IPC only for enum-ish and union types. isTupleType answers shape-true
+- *    and non-object-false locally; isArrayType likewise answers
+- *    non-object-false locally. Both round-trip (memoized) only where object
+- *    identity needs the checker. Immutable union/intersection constituents
++ *    and non-object-false locally; isArrayType answers false locally for
++ *    every type that is not a reference. Both round-trip (memoized) only where object
++ *    identity needs the checker. Signatures, index infos and isArrayLikeType
++ *    answer from the declaration of an anonymous type that writes all of it
++ *    (writesNoSignature, writtenMembers). Immutable union/intersection constituents
+  *    are memoized too because TypeScript 7's Type.getTypes() otherwise
+  *    repeats an IPC request. All paths are verified against the raw checker
+  *    and against 5.9.3 by the adapter's suites. */
+@@ -47,14 +49,120 @@ import type {
+ } from "./semantic-types.js";
+ import { NODE_BATCH_QUERIES, type SemanticChecker as Checker } from "./semantic-checker.js";
+ import { symbolNameOf, type SemanticProject as Project } from "./semantic-model.js";
+-import { isTypeNode, walkPreorder } from "./ast.js";
+-import { SignatureKind, SyntaxKind, TypeFlags, type SymbolFlags } from "./enums.js";
++import {
++  isIdentifier,
++  isNumericLiteral,
++  isObjectLiteralExpression,
++  isSpreadAssignment,
++  isStringLiteral,
++  isTypeLiteralNode,
++  isTypeNode,
++  walkPreorder,
++} from "./ast.js";
++import { ObjectFlags, SignatureKind, SymbolFlags, SyntaxKind, TypeFlags } from "./enums.js";
+ import { getSourceFileOfNode } from "./node-functions.js";
+ 
+ /** Array-overload chunk size: large enough that per-request overhead
+  * vanishes, small enough to keep any single JSON-RPC payload modest. */
+ const BATCH_CHUNK = 2048;
+ 
++/** The single declaration an anonymous object type is written as, when its
++ * own declaration says everything the checker would: undefined for mapped
++ * types, instantiation expressions, and types of several declarations. */
++function writtenDeclaration(type: Type): { flags: SymbolFlags; node: Node } | undefined {
++  const other =
++    ObjectFlags.Mapped | ObjectFlags.ReverseMapped | ObjectFlags.InstantiationExpressionType;
++  if (
++    (type.flags & TypeFlags.Object) === 0 ||
++    (type.objectFlags & (ObjectFlags.Anonymous | other)) !== ObjectFlags.Anonymous
++  )
++    return undefined;
++  const symbol = type.getSymbol();
++  if (symbol === undefined || symbol.declarationHandles.length !== 1) return undefined;
++  const node = symbol.declarations[0];
++  return node === undefined ? undefined : { flags: symbol.flags, node };
++}
++
++/** Whether one of a union's constituents, as far as they are loaded, has no
++ * members at all, so the union has none either. */
++function hasEmptyConstituent(type: Type): boolean {
++  const empty = TypeFlags.Undefined | TypeFlags.Null | TypeFlags.Void;
++  return (
++    (type.flags & TypeFlags.Union) !== 0 &&
++    (type.loadedTypes()?.some((part) => (part.flags & empty) !== 0) ?? false)
++  );
++}
++
++/** Whether a type has no properties, as far as its declaration or its loaded
++ * constituents tell: false leaves the answer to the checker. */
++function writesNoProperty(type: Type): boolean {
++  if (hasEmptyConstituent(type)) return true;
++  const written = writtenDeclaration(type);
++  return (
++    written !== undefined &&
++    written.flags === SymbolFlags.TypeLiteral &&
++    written.node.kind === SyntaxKind.FunctionType
++  );
++}
++
++/** Whether a type has no signatures of `kind`, as writesNoProperty tells. */
++function writesNoSignature(type: Type, kind: SignatureKind): boolean {
++  if (hasEmptyConstituent(type)) return true;
++  // A union has the signatures all its members have.
++  if ((type.flags & TypeFlags.Union) !== 0)
++    return type.loadedTypes()?.some((part) => writesNoSignature(part, kind)) ?? false;
++  const written = writtenDeclaration(type);
++  if (written === undefined) return false;
++  const { flags, node } = written;
++  if (flags === SymbolFlags.ObjectLiteral) return isObjectLiteralExpression(node);
++  if (flags === SymbolFlags.TypeLiteral && isTypeLiteralNode(node)) {
++    const signature =
++      kind === SignatureKind.Call ? SyntaxKind.CallSignature : SyntaxKind.ConstructSignature;
++    return node.members.nodes.every((member) => member.kind !== signature);
++  }
++  // Arrow functions, methods and function types construct nothing.
++  return (
++    kind === SignatureKind.Construct &&
++    (node.kind === SyntaxKind.ArrowFunction ||
++      node.kind === SyntaxKind.FunctionType ||
++      node.kind === SyntaxKind.MethodSignature ||
++      node.kind === SyntaxKind.MethodDeclaration)
++  );
++}
++
++/** The property names of a type literal, or an object literal in TypeScript,
++ * that writes all of them out, and whether it writes an index signature. */
++function writtenMembers(type: Type): { names: ReadonlySet<string>; indexed: boolean } | undefined {
++  const written = writtenDeclaration(type);
++  if (written === undefined) return undefined;
++  const { flags, node } = written;
++  const names = new Set<string>();
++  let indexed = false;
++  let members: readonly Node[];
++  if (flags === SymbolFlags.TypeLiteral && isTypeLiteralNode(node)) members = node.members.nodes;
++  else if (
++    flags === SymbolFlags.ObjectLiteral &&
++    isObjectLiteralExpression(node) &&
++    /\.[mc]?tsx?$/.test(getSourceFileOfNode(node).fileName)
++  )
++    members = node.properties.nodes;
++  else return undefined;
++  for (const member of members) {
++    if (member.kind === SyntaxKind.IndexSignature) indexed = true;
++    else if (isSpreadAssignment(member)) return undefined;
++    else if (
++      member.kind !== SyntaxKind.CallSignature &&
++      member.kind !== SyntaxKind.ConstructSignature
++    ) {
++      const name = (member as { name?: Node }).name;
++      if (!isIdentifier(name) && !isStringLiteral(name) && !isNumericLiteral(name))
++        return undefined;
++      names.add(name.text);
++    }
++  }
++  return { names, indexed };
++}
++
+ /** The bisecting panic fence for batch queries. The prefetch sweeps query
+  * nodes/symbols the lowering itself may never ask about, and tsgo can PANIC
+  * on some of them (a server-side failure the sync channel surfaces as a
+@@ -287,7 +395,9 @@ export class CheckerFacade {
+     this.ensureActive();
+     let sigs = this.cache.callSigsOf.get(type);
+     if (sigs === undefined) {
+-      sigs = this.raw.getSignaturesOfType(type, SignatureKind.Call);
++      sigs = writesNoSignature(type, SignatureKind.Call)
++        ? []
++        : this.raw.getSignaturesOfType(type, SignatureKind.Call);
+       this.cache.callSigsOf.set(type, sigs);
+     }
+     return sigs;
+@@ -298,7 +408,9 @@ export class CheckerFacade {
+     this.ensureActive();
+     let sigs = this.cache.ctorSigsOf.get(type);
+     if (sigs === undefined) {
+-      sigs = this.raw.getSignaturesOfType(type, SignatureKind.Construct);
++      sigs = writesNoSignature(type, SignatureKind.Construct)
++        ? []
++        : this.raw.getSignaturesOfType(type, SignatureKind.Construct);
+       this.cache.ctorSigsOf.set(type, sigs);
+     }
+     return sigs;
+@@ -752,7 +864,12 @@ export class CheckerFacade {
+    * where the chain ends. getAliasedSymbol answers the chain's end. */
+   getImmediateAliasedSymbol(symbol: Ts7Symbol): Ts7Symbol | undefined {
+     this.ensureActive();
+-    return this.raw.getImmediateAliasedSymbol(symbol);
++    // A chain's end is an answer too, so absence is kept.
++    if (this.cache.immediateAliasedSymbol.has(symbol))
++      return this.cache.immediateAliasedSymbol.get(symbol);
++    const next = this.raw.getImmediateAliasedSymbol(symbol);
++    this.cache.immediateAliasedSymbol.set(symbol, next);
++    return next;
+   }
+ 
+   /** A module symbol's exports, with the members of its `export *`
+@@ -893,7 +1010,7 @@ export class CheckerFacade {
+     this.ensureActive();
+     let props = this.cache.propertiesOfType.get(type);
+     if (props === undefined) {
+-      props = this.raw.getPropertiesOfType(type);
++      props = writesNoProperty(type) ? [] : this.raw.getPropertiesOfType(type);
+       this.cache.propertiesOfType.set(type, props);
+     }
+     return props;
+@@ -945,7 +1062,7 @@ export class CheckerFacade {
+     this.ensureActive();
+     let infos = this.cache.indexInfosOfType.get(type);
+     if (infos === undefined) {
+-      infos = this.raw.getIndexInfosOfType(type);
++      infos = writtenMembers(type)?.indexed === false ? [] : this.raw.getIndexInfosOfType(type);
+       this.cache.indexInfosOfType.set(type, infos);
+     }
+     return infos;
+@@ -971,7 +1088,9 @@ export class CheckerFacade {
+     // union/intersection, and type-parameter objects themselves are not
+     // arrays (a narrowed array arm arrives as its object type), so avoid a
+     // request for every visibly non-object type just as isTupleType does.
+-    if (!(type.flags & TypeFlags.Object)) return false;
++    // An array type is a reference to Array or ReadonlyArray, so an object
++    // type that is not a reference is no array either.
++    if (!type.isTypeReference()) return false;
+     let answer = this.cache.arrayTypeAnswer.get(type);
+     if (answer === undefined) {
+       answer = this.raw.isArrayType(type);
+@@ -1002,7 +1121,12 @@ export class CheckerFacade {
+     this.ensureActive();
+     let answer = this.cache.arrayLikeAnswer.get(type);
+     if (answer === undefined) {
+-      answer = this.raw.isArrayLikeType(type);
++      // An array-like type has a length.
++      const written = writtenMembers(type);
++      answer =
++        written !== undefined && !written.indexed && !written.names.has("length")
++          ? false
++          : this.raw.isArrayLikeType(type);
+       this.cache.arrayLikeAnswer.set(type, answer);
+     }
+     return answer;
+diff --git a/packages/compiler/src/frontend/ts7/semantic-model.ts b/packages/compiler/src/frontend/ts7/semantic-model.ts
+index 891722e46..6b2ecadb0 100644
+--- a/packages/compiler/src/frontend/ts7/semantic-model.ts
++++ b/packages/compiler/src/frontend/ts7/semantic-model.ts
+@@ -995,6 +995,10 @@ export class SemanticType {
+     }
+     return this.constituents;
+   }
++  /** What getTypes answers, when it has been asked. */
++  loadedTypes(): readonly SemanticType[] | undefined {
++    return this.constituents;
++  }
+   /** The members of this union's widened type, or undefined when widening
+    * changes nothing or its members are unreadable too. */
+   private widenedConstituents(): SemanticType[] | undefined {
+diff --git a/packages/compiler/src/frontend/type-mapper.ts b/packages/compiler/src/frontend/type-mapper.ts
+index 70f88e3b1..6a03bdefb 100644
+--- a/packages/compiler/src/frontend/type-mapper.ts
++++ b/packages/compiler/src/frontend/type-mapper.ts
+@@ -3526,6 +3526,36 @@ function isFetchHeadersUnion(type: ts.Type, ctx: Pick<TypeMapperCtx, "isStdlibFi
+   return headers && other;
+ }
+ 
++/** Whether a declaration outside the standard library writes one of the
++ * type's members, or it is a function's type, whose members are written
++ * beside it or not at all. */
++function writesOwnMember(type: ts.Type, ctx: Pick<TypeMapperCtx, "isStdlibFile">): boolean {
++  const symbol = type.getSymbol();
++  const declarations = symbol?.declarations ?? [];
++  if (
++    symbol === undefined ||
++    declarations.length === 0 ||
++    declarations.some((d) => ctx.isStdlibFile(ts.getSourceFileOfNode(d)))
++  )
++    return false;
++  if ((symbol.flags & (ts.SymbolFlags.Function | ts.SymbolFlags.Method)) !== 0) return true;
++  const named = (name: ts.Node | undefined): boolean =>
++    ts.isIdentifier(name) || ts.isStringLiteral(name);
++  return declarations.some((node) => {
++    if (ts.isFunctionTypeNode(node)) return true;
++    if (ts.isObjectLiteralExpression(node))
++      return node.properties.nodes.some(
++        (property) =>
++          (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) &&
++          named(property.name),
++      );
++    return (
++      (ts.isTypeLiteralNode(node) || ts.isInterfaceDeclaration(node)) &&
++      node.members.nodes.some((member) => ts.isPropertySignature(member) && named(member.name))
++    );
++  });
++}
++
+ function isReceiveMessageResult(
+   type: ts.Type,
+   ctx: Pick<TypeMapperCtx, "checker" | "isStdlibFile">,
+@@ -4397,9 +4427,11 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
+     // ReturnType and instantiated conditional types can erase the alias.
+     // Require every member to retain the util declaration provenance so
+     // unrelated records with similar property names keep their own layout.
+-    const members = checker.getPropertiesOfType(widened);
+-    if (members.length > 0 && members.every((member) => member.declarations.some(belongs)))
+-      return DYN;
++    if (!writesOwnMember(widened, ctx)) {
++      const members = checker.getPropertiesOfType(widened);
++      if (members.length > 0 && members.every((member) => member.declarations.some(belongs)))
++        return DYN;
++    }
+   }
+   // The lib's BOXED wrapper interfaces used as TYPES (`const n: Number =
+   // 5`): every value such a slot can hold IS the primitive — `new

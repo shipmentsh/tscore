@@ -1,0 +1,10 @@
+[package]
+name = "kitchen-check"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+glib = "0.20"
+serde = { version = "1", features = ["derive"] }
+tscore = { path = "../node_modules/tscore/hosts/rust" }

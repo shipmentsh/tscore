@@ -1,0 +1,161 @@
+Dev libraries carry source lines.
+
+A dev library build gets the .ts lines a dev executable gets (carriesDebugSources), on both compile paths, so native
+debuggers and stack frames name them. Upstream candidate.
+
+diff --git a/packages/compiler/src/index.ts b/packages/compiler/src/index.ts
+index 4fe640893..1e9e8c9d4 100644
+--- a/packages/compiler/src/index.ts
++++ b/packages/compiler/src/index.ts
+@@ -2998,11 +2998,16 @@ async function compileLibraryTracked(
+     };
+   }
+   timing("early-cache-miss");
+-  const semanticHit = await readSemanticLibraryCache(
+-    cacheRoot,
+-    earlyCacheOptions,
+-    profile.sidecar === null ? undefined : profile.sidecar.path,
+-  );
++  // A dev library's LLVM names source lines and columns, which a comment edit
++  // moves, so it is reused only for the same text.
++  const debugSources = carriesDebugSources(profile.optimization, false);
++  const semanticHit = debugSources
++    ? null
++    : await readSemanticLibraryCache(
++        cacheRoot,
++        earlyCacheOptions,
++        profile.sidecar === null ? undefined : profile.sidecar.path,
++      );
+   if (semanticHit !== null) {
+     timing("semantic-cache-hit", { changed_sources: semanticHit.changedSources.length });
+     return emitSemanticLibraryHit(
+@@ -3045,6 +3050,7 @@ async function compileLibraryTracked(
+       sanitizeAttributes: opts.sanitize === true,
+       timing,
+       ...inlineRcOption(profile.optimization, opts.sanitize === true),
++      ...(debugSources ? { debugSources: sourceTexts } : {}),
+     });
+     timing("llvm-emit", {
+       output_bytes:
+@@ -3090,7 +3096,7 @@ async function compileLibraryTracked(
+     llvmPath,
+     native: nativeFeatures,
+     frontend: frontendInputs.snapshot(),
+-    semantic: { mod, sources: sourceTexts },
++    ...(debugSources ? {} : { semantic: { mod, sources: sourceTexts } }),
+     ...(irPath !== undefined ? { irPath } : {}),
+     ...(sidecarPath !== undefined ? { sidecarPath } : {}),
+   };
+diff --git a/packages/compiler/src/native/prepare.ts b/packages/compiler/src/native/prepare.ts
+index b2be6ec92..fad3087f9 100644
+--- a/packages/compiler/src/native/prepare.ts
++++ b/packages/compiler/src/native/prepare.ts
+@@ -789,6 +789,9 @@ export function prepareNativeLibrary(
+     sanitizeAttributes: options.sanitize === true,
+     timing,
+     ...inlineRcOption(profile.optimization, options.sanitize === true),
++    ...(carriesDebugSources(profile.optimization, false)
++      ? { debugSources: prepared.sourceTexts }
++      : {}),
+   });
+   timing("llvm-emit");
+   const input: NativeExecutableInput = {
+diff --git a/tests/harness/library-mode.test.ts b/tests/harness/library-mode.test.ts
+index 52801ab31..4eaf9c8a2 100644
+--- a/tests/harness/library-mode.test.ts
++++ b/tests/harness/library-mode.test.ts
+@@ -388,6 +388,51 @@ version: sdk-1.0
+     expect(run.stderr).toBe("");
+   });
+ 
++  test("a dev library carries its .ts lines, as a dev executable does", async () => {
++    const { outDir } = await buildLibrary("dev-lines", emission);
++    expect(readFileSync(join(outDir, "lib.lib.ll"), "utf8")).toContain('DIFile(filename: "lib.ts"');
++  });
++
++  test("a comment that moves a dev library's lines rebuilds its debug info", async () => {
++    const root = join(cacheDir, `dev-lines-moved-${emission}`);
++    const dir = join(root, "lib");
++    rmSync(root, { recursive: true, force: true });
++    cpSync(join(fixtureRoot, "dev-lines"), dir, { recursive: true });
++    const source = join(dir, "math.ts");
++    const outDir = join(root, "out");
++    const sumLine = () =>
++      Number(
++        /DISubprogram\(name: "[^"]*sum[^"]*",.*? line: (\d+)/.exec(
++          readFileSync(join(outDir, "lib.lib.ll"), "utf8"),
++        )?.[1],
++      );
++    const build = async () =>
++      expect(
++        (await compileLibrary({ profilePath: join(dir, "profile.json"), outDir, sanitize: false }))
++          .ok,
++      ).toBe(true);
++    // A comment-only edit of an imported module is a semantic cache hit.
++    const saved = {
++      SCRIPTC_CACHE_DIR: process.env["SCRIPTC_CACHE_DIR"],
++      SCRIPTC_NO_CACHE: process.env["SCRIPTC_NO_CACHE"],
++    };
++    process.env["SCRIPTC_CACHE_DIR"] = join(root, "cache");
++    delete process.env["SCRIPTC_NO_CACHE"];
++    try {
++      await build();
++      const before = sumLine();
++      expect(before).toBeGreaterThan(0);
++      writeFileSync(source, `// moved\n${readFileSync(source, "utf8")}`);
++      await build();
++      expect(sumLine()).toBe(before + 1);
++    } finally {
++      for (const [name, value] of Object.entries(saved)) {
++        if (value === undefined) delete process.env[name];
++        else process.env[name] = value;
++      }
++    }
++  });
++
+   /* ── cstring: NUL-terminated text in, out, and through callbacks ─────── */
+ 
+   test("cstring parameters, results, and callback arguments", async () => {
+diff --git a/tests/library-mode/dev-lines/lib.ts b/tests/library-mode/dev-lines/lib.ts
+new file mode 100644
+index 000000000..334a27305
+--- /dev/null
++++ b/tests/library-mode/dev-lines/lib.ts
+@@ -0,0 +1,7 @@
++// A dev library: its archive carries the .ts lines, as a dev executable's
++// binary does, so a native debugger and a stack frame name them.
++import { sum } from "./math.ts";
++
++export function add(a: number, b: number): number {
++  return sum(a, b);
++}
+diff --git a/tests/library-mode/dev-lines/math.ts b/tests/library-mode/dev-lines/math.ts
+new file mode 100644
+index 000000000..7372ed029
+--- /dev/null
++++ b/tests/library-mode/dev-lines/math.ts
+@@ -0,0 +1,3 @@
++export function sum(a: number, b: number): number {
++  return a + b;
++}
+diff --git a/tests/library-mode/dev-lines/profile.json b/tests/library-mode/dev-lines/profile.json
+new file mode 100644
+index 000000000..df0e07292
+--- /dev/null
++++ b/tests/library-mode/dev-lines/profile.json
+@@ -0,0 +1,15 @@
++{
++  "profile_format": 1,
++  "name": "conformance-dev-lines",
++  "entry": "lib.ts",
++  "emission": "llvm",
++  "optimization": "dev",
++  "abi": {
++    "prefix": "kv_",
++    "init_symbol": "kv_init",
++    "sink_register_symbol": "kv_set_panic_sink",
++    "collect_symbol": "kv_collect",
++    "result_reset_symbol": null
++  },
++  "exports": [{ "export": "add", "symbol": "kv_add", "params": ["f64", "f64"], "returns": "f64" }]
++}

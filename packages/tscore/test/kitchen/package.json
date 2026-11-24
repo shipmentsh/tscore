@@ -1,0 +1,9 @@
+{
+  "name": "kitchen",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@tanstack/query-core": "5.108.3",
+    "tscore": "workspace:create-tscore@*"
+  }
+}

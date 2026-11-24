@@ -1,0 +1,101 @@
+{
+  "name": "create-tscore",
+  "version": "0.1.0",
+  "keywords": [
+    "cross-platform",
+    "gtk",
+    "jetpack-compose",
+    "multiplatform",
+    "native",
+    "scriptc",
+    "swiftui",
+    "typescript",
+    "winui"
+  ],
+  "homepage": "https://tscore.dev",
+  "bugs": "https://github.com/app-foundation/tscore/issues",
+  "license": "Apache-2.0",
+  "author": "App Foundation",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/app-foundation/tscore.git",
+    "directory": "packages/tscore"
+  },
+  "bin": {
+    "create-tscore": "./dist/create.mjs",
+    "tscore": "./dist/index.mjs"
+  },
+  "files": [
+    "dist",
+    "src",
+    "cli",
+    "scriptc",
+    "starter/package.json",
+    "starter/tsconfig.json",
+    "starter/vite.config.ts",
+    "starter/server.ts",
+    "starter/core",
+    "starter/apple/Hello",
+    "starter/apple/Hello.xcodeproj/project.pbxproj",
+    "starter/android/*.kts",
+    "starter/android/gradle.properties",
+    "starter/android/gradlew*",
+    "starter/android/gradle/wrapper",
+    "starter/android/app/build.gradle.kts",
+    "starter/android/app/src",
+    "starter/windows/Hello/*.xaml",
+    "starter/windows/Hello/*.cs",
+    "starter/windows/Hello/Hello.csproj",
+    "starter/linux/Cargo.toml",
+    "starter/linux/build.rs",
+    "starter/linux/src",
+    "hosts/PROTOCOL.md",
+    "hosts/swift/Package.swift",
+    "hosts/swift/Sources",
+    "hosts/kotlin/build.gradle.kts",
+    "hosts/kotlin/consumer-rules.pro",
+    "hosts/kotlin/src",
+    "hosts/kotlin/plugin/*.gradle.kts",
+    "hosts/kotlin/plugin/src",
+    "hosts/csharp/*.cs",
+    "hosts/csharp/TSCore.csproj",
+    "hosts/csharp/build",
+    "hosts/rust/Cargo.toml",
+    "hosts/rust/src",
+    "LICENSE",
+    "README.md"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "scriptc": "./src/index.ts",
+      "default": "./src/index.web.ts"
+    },
+    "./web": "./src/web.ts",
+    "./native": "./src/native.ts",
+    "./testing": "./src/testing.ts",
+    "./node": "./src/node.ts"
+  },
+  "scripts": {
+    "prepare": "vp pack",
+    "build": "vp pack",
+    "test": "vp test",
+    "check": "vp check",
+    "format": "vp check --fix",
+    "prepack": "cp ../../README.md README.md"
+  },
+  "dependencies": {
+    "@clack/prompts": "1.9.0",
+    "@scriptc/threads": "0.4.16",
+    "tsc-ts": "0.1.3"
+  },
+  "devDependencies": {
+    "vite-plus": "1.7.0"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scriptc": {
+    "source": true
+  }
+}

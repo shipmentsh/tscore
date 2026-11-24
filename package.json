@@ -1,0 +1,22 @@
+{
+  "name": "tscore-repo",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "packages/tscore/test/kitchen"
+  ],
+  "scripts": {
+    "test": "vp run --cache -r test",
+    "check": "vp run --cache -r check",
+    "format": "vp run -r format"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "@types/ws": "^8",
+    "vite-plus": "1.7.0"
+  },
+  "overrides": {
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8000"
+  }
+}
