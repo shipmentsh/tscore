@@ -4,7 +4,7 @@
   "description": "Makes an app on one TypeScript core, with native UI on each platform",
   "homepage": "https://tscore.dev",
   "bugs": "https://github.com/app-foundation/tscore/issues",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "author": "App Foundation",
   "repository": {
     "type": "git",
