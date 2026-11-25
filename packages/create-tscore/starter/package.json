@@ -8,12 +8,12 @@
     "test": "vp test"
   },
   "dependencies": {
-    "tscore": "npm:create-tscore@^0.1.0"
+    "tscore": "npm:@appfoundation/tscore@^0.1.0"
   },
   "devDependencies": {
     "@types/node": "^24",
     "@types/ws": "^8",
-    "vite-plus": "^1.7.0",
+    "vite-plus": "^1.8.0",
     "ws": "^8"
   },
   "engines": {

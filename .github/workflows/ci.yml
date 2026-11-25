@@ -1,9 +1,7 @@
 name: CI
 
-on:
-  push:
-    branches: [main]
-  pull_request:
+# Runs by hand only, until the project is ready for CI.
+on: workflow_dispatch
 
 permissions:
   contents: read

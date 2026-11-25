@@ -180,7 +180,7 @@ function edit(path: string, ...changes: [from: string, to: string][]) {
 }
 
 function makeApp() {
-  const starter = join(tscore, "starter");
+  const starter = join(tscore, "../create-tscore/starter");
   const skipped =
     /^(node_modules|windows|linux|\.tscore|core)$|(^|\/)(build|\.gradle|Generated|xcuserdata)$/;
   rmSync(root, { recursive: true, force: true });

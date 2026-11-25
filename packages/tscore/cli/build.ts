@@ -785,7 +785,7 @@ function sourcePackage(root: string, file: string): string | null {
       name?: string;
       scriptc?: { source?: boolean };
     };
-    return pkg.scriptc?.source === true && pkg.name !== "create-tscore"
+    return pkg.scriptc?.source === true && pkg.name !== "@appfoundation/tscore"
       ? relative(root, folder)
       : null;
   }

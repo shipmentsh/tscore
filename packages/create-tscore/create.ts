@@ -20,6 +20,8 @@ import { parseArgs } from "node:util";
 
 import { cancel, intro, isCancel, log, multiselect, note, outro, text } from "@clack/prompts";
 
+import tscore from "../tscore/package.json" with { type: "json" };
+
 const PLATFORMS = {
   iphone: "iPhone",
   ipad: "iPad",
@@ -45,9 +47,6 @@ const usage = `${manager} create tscore [name] [--platforms <list>] [--id <id>] 
   --no-install skip ${manager} install`;
 
 const starter = fileURLToPath(new URL("../starter", import.meta.url));
-const { version } = JSON.parse(
-  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
-) as { version: string };
 
 /** What builds and IDEs leave in the starter, which a new app doesn't start with. */
 const BUILT = new Set([
@@ -261,7 +260,7 @@ async function create(argv: string[]) {
     stop(
       `Name it with a letter, then letters and digits, with single dashes between words, not ${basename(dir)}.`,
     );
-  if (folder === "tscore" || folder === "create-tscore")
+  if (folder === "tscore")
     stop(`${folder} is tscore's own name, which the app depends on. Pick another name.`);
   if (existsSync(dir) && (!statSync(dir).isDirectory() || readdirSync(dir).length > 0))
     stop(`${named} already has files in it. Pick another name.`);
@@ -318,7 +317,7 @@ async function create(argv: string[]) {
   > & { dependencies: Record<string, string> };
   writeFileSync(
     join(dir, "package.json"),
-    `${JSON.stringify({ ...manifest, name: folder, dependencies: { ...manifest.dependencies, tscore: `npm:create-tscore@^${version}` } }, null, 2)}\n`,
+    `${JSON.stringify({ ...manifest, name: folder, dependencies: { ...manifest.dependencies, tscore: `npm:@appfoundation/tscore@^${tscore.version}` } }, null, 2)}\n`,
   );
   writeFileSync(
     join(dir, ".gitignore"),

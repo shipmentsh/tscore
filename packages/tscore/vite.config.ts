@@ -18,10 +18,9 @@ export default defineConfig({
     ignorePatterns: ignore,
     rules: { "vite-plus/prefer-vite-plus-imports": "error" },
   },
-  // The runtime and surface tests, and the starter's own, under its config.
-  test: { projects: [{ test: { name: "tscore", include: ["test/*.test.ts"] } }, "starter"] },
+  test: { include: ["test/*.test.ts"] },
   pack: {
-    entry: ["cli/index.ts", "cli/create.ts", "cli/cores.ts", "cli/core-worker.ts"],
+    entry: ["cli/index.ts", "cli/cores.ts", "cli/core-worker.ts"],
     format: "esm",
     platform: "node",
     unbundle: true,

@@ -1,0 +1,5 @@
+{
+  "extends": "../tscore/tsconfig.json",
+  "compilerOptions": { "resolveJsonModule": true },
+  "include": ["create.ts", "vite.config.ts"]
+}

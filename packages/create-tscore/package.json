@@ -1,0 +1,54 @@
+{
+  "name": "create-tscore",
+  "version": "0.1.0",
+  "description": "Makes an app on one TypeScript core, with native UI on each platform",
+  "homepage": "https://tscore.dev",
+  "bugs": "https://github.com/app-foundation/tscore/issues",
+  "license": "Apache-2.0",
+  "author": "App Foundation",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/app-foundation/tscore.git",
+    "directory": "packages/create-tscore"
+  },
+  "bin": {
+    "create-tscore": "dist/create.mjs"
+  },
+  "files": [
+    "dist",
+    "starter/package.json",
+    "starter/tsconfig.json",
+    "starter/vite.config.ts",
+    "starter/server.ts",
+    "starter/core",
+    "starter/apple/Hello",
+    "starter/apple/Hello.xcodeproj/project.pbxproj",
+    "starter/android/*.kts",
+    "starter/android/gradle.properties",
+    "starter/android/gradlew*",
+    "starter/android/gradle/wrapper",
+    "starter/android/app/build.gradle.kts",
+    "starter/android/app/src",
+    "starter/windows/Hello/*.xaml",
+    "starter/windows/Hello/*.cs",
+    "starter/windows/Hello/Hello.csproj",
+    "starter/linux/Cargo.toml",
+    "starter/linux/build.rs",
+    "starter/linux/src"
+  ],
+  "type": "module",
+  "scripts": {
+    "prepare": "vp pack",
+    "build": "vp pack",
+    "test": "vp test",
+    "check": "vp check",
+    "format": "vp check --fix"
+  },
+  "devDependencies": {
+    "@clack/prompts": "1.9.0",
+    "vite-plus": "1.8.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

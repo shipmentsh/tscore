@@ -30,6 +30,6 @@ target/
 
 # Not build output: the C# package's targets, and the starter's link to tscore
 !/packages/tscore/hosts/csharp/build/
-!/packages/tscore/starter/node_modules/
-/packages/tscore/starter/node_modules/*
-!/packages/tscore/starter/node_modules/tscore
+!/packages/create-tscore/starter/node_modules/
+/packages/create-tscore/starter/node_modules/*
+!/packages/create-tscore/starter/node_modules/tscore

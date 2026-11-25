@@ -128,7 +128,7 @@ export class SurfaceError extends Error {
 /** Whether a symbol is tscore's own, not one of the core's that has the same name. */
 const isTscore = (symbol: ts.Symbol | undefined) =>
   !!symbol?.declarations.some((declaration) =>
-    /\/(tscore|create-tscore)\/src\/[^/]+\.ts$/.test(ts.getSourceFileOfNode(declaration).fileName),
+    /\/tscore\/src\/[^/]+\.ts$/.test(ts.getSourceFileOfNode(declaration).fileName),
   );
 
 const nameOf = ts.symbolName;

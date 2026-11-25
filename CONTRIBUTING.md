@@ -5,11 +5,13 @@
 ```
 packages/tscore/
   src/        the core's runtime: state, events, actions, natives, web APIs, the Node host for tests
-  cli/        the tscore and create-tscore commands: check, generate, build, dev, state, call
+  cli/        the tscore command: check, generate, build, dev, state, call
   hosts/      one native host per platform, and PROTOCOL.md, the messages between host and core
   scriptc/    the pinned scriptc version, our patches, and setup.sh
-  starter/    what npm create tscore copies
   test/       Vitest tests, and kitchen/: a core that uses every feature, with a check app per platform
+packages/create-tscore/
+  create.ts   npm create tscore
+  starter/    what it copies
 ```
 
 ## Setup
@@ -41,7 +43,7 @@ With `--dev`, each runs the same checks with the core in `tscore dev`, then save
 node packages/tscore/test/swap.ts mac       # or ios, or android, on a running emulator
 ```
 
-A change to a host, the protocol or the generators runs the check for each platform it touches. A change to `src/` or `cli/` runs all of them. Apps and the native build phases run the CLI from `dist/`, so a change to `cli/` needs `bun run --filter create-tscore build` (or `bun install`) before an app sees it.
+A change to a host, the protocol or the generators runs the check for each platform it touches. A change to `src/` or `cli/` runs all of them. Apps and the native build phases run the CLI from `dist/`, so a change to `cli/` needs `bun run --filter @appfoundation/tscore build` (or `bun install`) before an app sees it.
 
 ## Rules
 
