@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@tanstack/query-core": "5.108.3",
+    "@tanstack/query-core": "5.108.4",
     "tscore": "workspace:@appfoundation/tscore@*"
   }
 }

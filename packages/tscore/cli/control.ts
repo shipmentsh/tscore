@@ -140,9 +140,8 @@ export function adb(): string {
 /** Sends one line and reads the app's one-line answer. */
 function exchange(port: number, line: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const chunks: Uint8Array[] = [];
+    let received = "";
     function answered() {
-      const received = Buffer.concat(chunks).toString("utf8");
       const end = received.indexOf("\n");
       if (end >= 0) resolve(received.slice(0, end));
       else
@@ -159,7 +158,8 @@ function exchange(port: number, line: string): Promise<string> {
         new ToolError("the app hasn't answered in 15 s; is it in the background?", "app"),
       ),
     );
-    socket.on("data", (data) => void chunks.push(data));
+    socket.setEncoding("utf8");
+    socket.on("data", (data: string) => void (received += data));
     socket.on("close", answered);
     socket.on("error", (error: NodeJS.ErrnoException) =>
       reject(

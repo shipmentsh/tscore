@@ -12,10 +12,10 @@
     "tscore": "npm:@appfoundation/tscore@^0.1.0"
   },
   "devDependencies": {
-    "@types/node": "^24",
-    "@types/ws": "^8",
+    "@types/node": "^26.6.11",
+    "@types/ws": "^8.18.2",
     "vite-plus": "^1.8.0",
-    "ws": "^8"
+    "ws": "^8.23.0"
   },
   "engines": {
     "node": ">=24"
