@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "tscore dev",
     "server": "node server.ts",
+    "check": "vp check",
     "test": "vp test"
   },
   "dependencies": {

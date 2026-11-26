@@ -28,8 +28,8 @@ target/
 # Copied in by npm pack
 /packages/tscore/README.md
 
-# Not build output: the C# package's targets, and the starter's link to tscore
+# Copied in by npm pack, and removed after
+/packages/create-tscore/starters/
+
+# Not build output: the C# package's targets
 !/packages/tscore/hosts/csharp/build/
-!/packages/create-tscore/starter/node_modules/
-/packages/create-tscore/starter/node_modules/*
-!/packages/create-tscore/starter/node_modules/tscore

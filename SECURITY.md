@@ -1,6 +1,6 @@
 # Security
 
-Report a vulnerability privately through GitHub's [security advisories](https://github.com/app-foundation/tscore/security/advisories/new) for this repository, not in a public issue. We reply within three working days.
+Report a vulnerability privately through GitHub's [security advisories](https://github.com/app-foundation/tscore/security/advisories/new) for this repository, not in a public issue.
 
 What counts most:
 

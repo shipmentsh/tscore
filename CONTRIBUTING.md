@@ -10,8 +10,8 @@ packages/tscore/
   scriptc/    the pinned scriptc version, our patches, and setup.sh
   test/       Vitest tests, and kitchen/: a core that uses every feature, with a check app per platform
 packages/create-tscore/
-  create.ts   npm create tscore
-  starter/    what it copies
+  src/        npm create tscore, which carries the starter
+starters/basic/   the app it makes
 ```
 
 ## Setup

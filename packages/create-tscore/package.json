@@ -12,37 +12,38 @@
     "directory": "packages/create-tscore"
   },
   "bin": {
-    "create-tscore": "dist/create.mjs"
+    "create-tscore": "dist/index.mjs"
   },
   "files": [
     "dist",
-    "starter/package.json",
-    "starter/tsconfig.json",
-    "starter/vite.config.ts",
-    "starter/server.ts",
-    "starter/core",
-    "starter/apple/Hello",
-    "starter/apple/Hello.xcodeproj/project.pbxproj",
-    "starter/android/*.kts",
-    "starter/android/gradle.properties",
-    "starter/android/gradlew*",
-    "starter/android/gradle/wrapper",
-    "starter/android/app/build.gradle.kts",
-    "starter/android/app/src",
-    "starter/windows/Hello/*.xaml",
-    "starter/windows/Hello/*.cs",
-    "starter/windows/Hello/Hello.csproj",
-    "starter/linux/Cargo.toml",
-    "starter/linux/build.rs",
-    "starter/linux/src"
+    "starters/basic/package.json",
+    "starters/basic/tsconfig.json",
+    "starters/basic/vite.config.ts",
+    "starters/basic/server.ts",
+    "starters/basic/core",
+    "starters/basic/apple/Hello",
+    "starters/basic/apple/Hello.xcodeproj/project.pbxproj",
+    "starters/basic/android/*.kts",
+    "starters/basic/android/gradle.properties",
+    "starters/basic/android/gradlew*",
+    "starters/basic/android/gradle/wrapper",
+    "starters/basic/android/app/build.gradle.kts",
+    "starters/basic/android/app/src",
+    "starters/basic/windows/Hello/*.xaml",
+    "starters/basic/windows/Hello/*.cs",
+    "starters/basic/windows/Hello/Hello.csproj",
+    "starters/basic/linux/Cargo.toml",
+    "starters/basic/linux/build.rs",
+    "starters/basic/linux/src"
   ],
   "type": "module",
   "scripts": {
     "prepare": "vp pack",
     "build": "vp pack",
-    "test": "vp test",
     "check": "vp check",
-    "format": "vp check --fix"
+    "format": "vp check --fix",
+    "prepack": "vp pack && rm -rf starters && mkdir starters && cp -R ../../starters/basic starters/",
+    "postpack": "rm -rf starters"
   },
   "devDependencies": {
     "@clack/prompts": "1.9.0",

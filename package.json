@@ -4,7 +4,8 @@
   "type": "module",
   "workspaces": [
     "packages/*",
-    "packages/tscore/test/kitchen"
+    "packages/tscore/test/kitchen",
+    "starters/*"
   ],
   "scripts": {
     "test": "vp run --cache -r test",
