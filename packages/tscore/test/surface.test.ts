@@ -5,14 +5,11 @@ import { join, relative } from "node:path";
 // What tscore build reads from a core: the kitchen fixture uses every kind of export.
 import { expect, test } from "vite-plus/test";
 
-import {
-  BuildError,
-  check,
-  checkCompiles,
-  installedScriptc,
-  loadProject,
-  type Project,
-} from "../cli/build.ts";
+import { check } from "../cli/build/check.ts";
+import { checkCompiles } from "../cli/build/core.ts";
+import { loadProject, type Project } from "../cli/build/project.ts";
+import { installedScriptc } from "../cli/build/scriptc.ts";
+import { BuildError } from "../cli/errors.ts";
 
 const surface = check(loadProject(join(import.meta.dirname, "kitchen")));
 
@@ -98,6 +95,39 @@ async function problemsIn(
     rmSync(root, { recursive: true, force: true });
   }
 }
+
+test("@int makes a number whole in every place it's written", async () => {
+  const source = [
+    'import { derived, state } from "tscore";',
+    "export type Note = {",
+    "  /** @int */",
+    "  likes: number;",
+    "  score: number;",
+    "};",
+    "export const notes = state<Note[]>([]);",
+    "/** @int */",
+    "export const count = derived(() => notes.get().length);",
+    "/** @int */",
+    "export async function total(/** @int */ from: number): Promise<number> {",
+    "  return from + count.get();",
+    "}",
+    "",
+  ].join("\n");
+  let kinds: string[] = [];
+  await problemsIn(source, (project) => {
+    const found = check(project);
+    const note = found.types.find((type) => type.name === "Note");
+    const fields = note?.kind === "struct" ? note.fields : [];
+    const total = found.functions[0]!;
+    kinds = [
+      ...fields.map((field) => `${field.name} ${field.type.kind}`),
+      `count ${found.states.find((value) => value.name === "count")?.type.kind}`,
+      `from ${total.params[0]!.type.kind}`,
+      `total ${total.returns?.kind}`,
+    ];
+  });
+  expect(kinds).toEqual(["likes int", "score number", "count int", "from int", "total int"]);
+});
 
 test("JavaScript's own types are refused at the core's line", async () => {
   const source =

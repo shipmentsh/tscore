@@ -4,30 +4,30 @@ Every host speaks the same JSON with the core: it passes each message to `receiv
 
 ## Host to core
 
-| Message | Meaning |
-| --- | --- |
-| `{id, call, args}` | Call an exported function. `args` is a JSON array. |
-| `{id, call, model, args}` | Call a screen model's action. |
-| `{id: -1, open, model, args}` | Open the screen model `open` under the id the host picked (unique per core, never 0). |
-| `{id: -1, input, model, value, seq}` | Set an input. `model` is 0 for an exported input. `seq` counts up per core. |
-| `{id: -1, release: model}` | The screen closed: stop the model's values. |
-| `{id: -1, active?, online?}` | The app went to the background or came back; the network went or came back. |
-| `{id: 0, restore: {name: value}}` | After a dev reload: the old core's state values. |
-| `{id, call: "tscore.background", args: [name]}` | Run a background task. |
-| `{id, ok, value, more?}` | Answer a request. `more` keeps a stream open. A failure's value is `{code, message}`. |
+| Message                                         | Meaning                                                                               |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `{id, call, args}`                              | Call an exported function. `args` is a JSON array.                                    |
+| `{id, call, model, args}`                       | Call a screen model's action.                                                         |
+| `{id: -1, open, model, args}`                   | Open the screen model `open` under the id the host picked (unique per core, never 0). |
+| `{id: -1, input, model, value, seq}`            | Set an input. `model` is 0 for an exported input. `seq` counts up per core.           |
+| `{id: -1, release: model}`                      | The screen closed: stop the model's values.                                           |
+| `{id: -1, active?, online?}`                    | The app went to the background or came back; the network went or came back.           |
+| `{id: 0, restore: {name: value}}`               | After a dev reload: the old core's state values.                                      |
+| `{id, call: "tscore.background", args: [name]}` | Run a background task.                                                                |
+| `{id, ok, value, more?}`                        | Answer a request. `more` keeps a stream open. A failure's value is `{code, message}`. |
 
 ## Core to host
 
-| Message | Meaning |
-| --- | --- |
-| `{op: "reply", id, value}` / `{op: "fail", id, error}` | A call's answer. `error` is `{name, message, code, stack}`. |
-| `{op: "state", name, value, model?, echo?}` | A value changed. `echo` is the `seq` of the input that made the change. |
-| `{op: "event", name, value, model?}` | An event. |
-| `{op: "native", id, name, method, args, stream?}` | Call a native interface's method. `id: 0` is a notice: the host never answers it, since `{id: 0}` is `restore`. |
-| `{op: "native.stop", target}` | Stop the native stream with id `target`. |
-| `{op: "timer", id, ms}`, `{op: "cancel", target}` | Timers. `ms: 0` is `scheduler.yield()`. |
-| `{op: "fetch" \| "websocket.*" \| "sqlite.*" \| "secret.*" \| "kv.*", ...}` | I/O, checked against the grants. |
-| `{op: "log", level, message}` | A line for the platform's log. |
+| Message                                                                     | Meaning                                                                                                         |
+| --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `{op: "reply", id, value}` / `{op: "fail", id, error}`                      | A call's answer. `error` is `{name, message, code, stack}`.                                                     |
+| `{op: "state", name, value, model?, echo?}`                                 | A value changed. `echo` is the `seq` of the input that made the change.                                         |
+| `{op: "event", name, value, model?}`                                        | An event.                                                                                                       |
+| `{op: "native", id, name, method, args, stream?}`                           | Call a native interface's method. `id: 0` is a notice: the host never answers it, since `{id: 0}` is `restore`. |
+| `{op: "native.stop", target}`                                               | Stop the native stream with id `target`.                                                                        |
+| `{op: "timer", id, ms}`, `{op: "cancel", target}`                           | Timers. `ms: 0` is `scheduler.yield()`.                                                                         |
+| `{op: "fetch" \| "websocket.*" \| "sqlite.*" \| "secret.*" \| "kv.*", ...}` | I/O, checked against the grants.                                                                                |
+| `{op: "log", level, message}`                                               | A line for the platform's log.                                                                                  |
 
 ## Inputs
 
@@ -53,9 +53,9 @@ On an iPhone or iPad, which can't reach the Mac, the app listens on that port of
 
 One connection is one core. When it closes, the host fails the calls that core had as `reload`, drops its I/O and timers, and connects again. It sends the new core `{id: 0, restore}`, the last `active` and `online`, the last successful call of each function marked `replay` (as `id: -1`), and each open screen model with its inputs' values, then the calls the old core never got.
 
-| Line | Meaning |
-| --- | --- |
-| `{op: "standin"}` | From a stand-in, the core of a debug build made while `tscore dev` runs: there's nothing in it, so what's for the core waits. |
-| `{op: "swap", path}` | To a Swift app: load this library and draw again. It answers `{"swapped": failure}`, empty when it worked. |
-| `{op: "swap", data, classes, reset}` | To an Android app: load this dex, in base64. Each of `classes` is `{name, copy, built?, shapes}`: the class to send calls to `copy`, and its functions' shapes, with `built` the running ones' where this is the first. `reset` is the keys of the groups to draw from nothing. It answers `{"swapped": failure, "threw"}`, with what drawing it threw. |
-| `{"ask": {call, args, model, android}}` | As a connection's first line, instead of `attach`: `tscore state` and `tscore call`, for the app that connected last. |
+| Line                                    | Meaning                                                                                                                                                                                                                                                                                                                                                 |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{op: "standin"}`                       | From a stand-in, the core of a debug build made while `tscore dev` runs: there's nothing in it, so what's for the core waits.                                                                                                                                                                                                                           |
+| `{op: "swap", path}`                    | To a Swift app: load this library and draw again. It answers `{"swapped": failure}`, empty when it worked.                                                                                                                                                                                                                                              |
+| `{op: "swap", data, classes, reset}`    | To an Android app: load this dex, in base64. Each of `classes` is `{name, copy, built?, shapes}`: the class to send calls to `copy`, and its functions' shapes, with `built` the running ones' where this is the first. `reset` is the keys of the groups to draw from nothing. It answers `{"swapped": failure, "threw"}`, with what drawing it threw. |
+| `{"ask": {call, args, model, android}}` | As a connection's first line, instead of `attach`: `tscore state` and `tscore call`, for the app that connected last.                                                                                                                                                                                                                                   |

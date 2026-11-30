@@ -13,7 +13,7 @@ use hello_core::{HelloCore, Launches};
 fn main() -> glib::ExitCode {
     let app = adw::Application::builder().application_id("dev.tscore.Hello").build();
     let core = Rc::new(OnceCell::new());
-    app.connect_activate(move |app| open_window(app, core.get_or_init(|| HelloCore::new(tscore::Handlers::default()))));
+    app.connect_activate(move |app| open_window(app, core.get_or_init(HelloCore::new)));
     app.run()
 }
 

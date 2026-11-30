@@ -5,7 +5,7 @@
   "homepage": "https://tscore.dev",
   "bugs": "https://github.com/app-foundation/tscore/issues",
   "license": "MIT",
-  "author": "App Foundation",
+  "author": "Appfoundation",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/app-foundation/tscore.git",
@@ -16,6 +16,7 @@
   },
   "files": [
     "dist",
+    "starters/basic/AGENTS.md",
     "starters/basic/package.json",
     "starters/basic/tsconfig.json",
     "starters/basic/vite.config.ts",

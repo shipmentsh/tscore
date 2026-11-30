@@ -1,12 +1,12 @@
 #!/bin/sh
-# Builds the pinned, patched scriptc into the folder given (tscore setup passes ~/.tscore/scriptc-0.4.16), and does
+# Builds the pinned, patched scriptc into the folder given (tscore setup passes ~/.tscore/scriptc-0.4.17), and does
 # nothing when that build is already there. Needs git, node, pnpm 11 and curl, with Xcode on a Mac or clang on Linux. With
 # ANDROID_NDK_ROOT set, as tscore setup does when there's an NDK, it also builds the Android runtime pack. Linux and Android builds use Zig 0.16.0, which it
 # fetches into <folder>/zig.
 set -eu
 : "${1:?usage: setup.sh <folder>}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
-VERSION=v0.4.16
+VERSION=v0.4.17
 PATCHES="$HERE/patches"
 
 sha256() { if command -v shasum >/dev/null; then shasum -a 256; else sha256sum; fi | cut -d' ' -f1; }
@@ -58,10 +58,10 @@ pnpm install --frozen-lockfile
 pnpm build
 # scriptc publishes its LLVM helper prebuilt; a source build makes one only from a local LLVM.
 case "$(uname -s)-$ARCH" in
-  Darwin-arm64) HELPER=darwin-arm64 SUM=2b8b6f3363e006ba53a14cd9e3c7376b462a0a5cdd838dfeb1ee6181a2151b78 ;;
-  Darwin-x64) HELPER=darwin-x64 SUM=815bb86fa0d8e236ca8b66ee28d665653317dcd6e9c0b43de144aff4050e4927 ;;
-  Linux-arm64) HELPER=linux-arm64-gnu SUM=83dd5588866d263bf40737fd0ae118e25bd50e4440ea86dfdcae3b85597c9180 ;;
-  Linux-x64) HELPER=linux-x64-gnu SUM=7a8e5e233aa42eb7ef49d94811b098588abc0a0ba48fabd8dfa7fc6430098b6a ;;
+  Darwin-arm64) HELPER=darwin-arm64 SUM=09bc7dd3f63141a1fa2481954490157be0b1f22e044a55978208491bb3ba97e8 ;;
+  Darwin-x64) HELPER=darwin-x64 SUM=385af3fd5dbf15970530bbd6e398eb1a9ab100e6cc52d8c7853b9a3b7e4beecc ;;
+  Linux-arm64) HELPER=linux-arm64-gnu SUM=677c2380d4bb199ca18f667457a9d982e45093445a2f5c5a50c63f14ee3d6d87 ;;
+  Linux-x64) HELPER=linux-x64-gnu SUM=452c4bf62ad46dfbf170ecbc4a542a57dfe0eb7ad61631a294e3b872625e84e0 ;;
   *) echo "no scriptc LLVM helper for $(uname -sm)" >&2; exit 1 ;;
 esac
 if [ ! -x "packages/llvm-$HELPER/bin/scriptc-llvm-codegen" ]; then

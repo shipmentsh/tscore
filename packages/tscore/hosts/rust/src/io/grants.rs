@@ -1,0 +1,25 @@
+use std::collections::HashSet;
+
+/// The capabilities the core's manifest names. A request for anything else is refused with the grant it needs.
+pub(crate) struct Grants(HashSet<String>);
+
+impl Grants {
+    pub(crate) fn new(lines: &[&str]) -> Self {
+        Grants(lines.iter().map(|line| line.to_string()).collect())
+    }
+
+    /// A URL grant covers that URL, the paths under it, and its query strings, never a path that climbs out with `..`.
+    pub(crate) fn allows_url(&self, kind: &str, url: &str) -> bool {
+        let path = url.split(['?', '#']).next().unwrap_or_default().to_ascii_lowercase().replace("%2e", ".");
+        if path.split('/').skip(3).any(|part| part == "." || part == "..") {
+            return false;
+        }
+        self.0.iter().filter_map(|line| line.strip_prefix(kind)?.strip_prefix(' ')).any(|prefix| {
+            url.strip_prefix(prefix).is_some_and(|rest| rest.is_empty() || prefix.ends_with('/') || rest.starts_with(['/', '?']))
+        })
+    }
+
+    pub(crate) fn allows(&self, kind: &str, value: &str) -> bool {
+        self.0.contains(&format!("{kind} {value}"))
+    }
+}

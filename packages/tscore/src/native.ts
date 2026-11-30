@@ -1,5 +1,5 @@
 // Storage the web has no standard for: SQLite, secrets and key-value files, answered by the host.
-import { ask } from "./host.ts";
+import { ask } from "./host/requests.ts";
 
 export type SqlValue = string | number | null;
 export type Row = Record<string, SqlValue>;

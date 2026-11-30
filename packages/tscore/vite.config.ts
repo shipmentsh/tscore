@@ -20,7 +20,7 @@ export default defineConfig({
   },
   test: { include: ["test/*.test.ts"] },
   pack: {
-    entry: ["cli/index.ts", "cli/cores.ts", "cli/core-worker.ts"],
+    entry: ["cli/index.ts", "cli/dev/cores/index.ts", "cli/dev/cores/worker.ts"],
     format: "esm",
     platform: "node",
     unbundle: true,

@@ -15,7 +15,7 @@
   "homepage": "https://tscore.dev",
   "bugs": "https://github.com/app-foundation/tscore/issues",
   "license": "Apache-2.0",
-  "author": "App Foundation",
+  "author": "Appfoundation",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/app-foundation/tscore.git",
@@ -28,6 +28,7 @@
     "dist",
     "src",
     "cli",
+    "docs",
     "scriptc",
     "hosts/PROTOCOL.md",
     "hosts/swift/Package.swift",
@@ -37,7 +38,10 @@
     "hosts/kotlin/src",
     "hosts/kotlin/plugin/*.gradle.kts",
     "hosts/kotlin/plugin/src",
-    "hosts/csharp/*.cs",
+    "hosts/csharp/API",
+    "hosts/csharp/Dev",
+    "hosts/csharp/Engine",
+    "hosts/csharp/IO",
     "hosts/csharp/TSCore.csproj",
     "hosts/csharp/build",
     "hosts/rust/Cargo.toml",
@@ -51,6 +55,7 @@
       "scriptc": "./src/index.ts",
       "default": "./src/index.web.ts"
     },
+    "./react": "./src/react.ts",
     "./web": "./src/web.ts",
     "./native": "./src/native.ts",
     "./testing": "./src/testing.ts",
@@ -68,11 +73,23 @@
     "prepack": "cp ../../README.md README.md"
   },
   "dependencies": {
-    "@scriptc/threads": "0.4.16",
+    "@scriptc/threads": "0.4.17",
     "tsc-ts": "0.1.5"
   },
   "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "vite-plus": "1.8.0"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
   },
   "engines": {
     "node": ">=24"

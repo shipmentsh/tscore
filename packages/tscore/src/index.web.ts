@@ -15,28 +15,25 @@ export function provide<T extends object>(name: string, implementation: T): void
 }
 
 export function native<T>(name: string): T {
-  return new Proxy(
-    {},
-    {
-      get(_, method) {
-        if (typeof method !== "string") return undefined;
-        return (...args: unknown[]) => {
-          const implementation = provided.get(name) as
-            | Record<string, (...args: unknown[]) => unknown>
-            | undefined;
-          if (implementation?.[method]) return implementation[method](...args);
-          const json = JSON.stringify(args.map((arg) => arg ?? null));
-          const kind = kinds.get(name)?.[method];
-          if (kind === "stream")
-            return nativeStream(name, method, json, (value) => JSON.parse(value) as unknown);
-          if (kind === "notice") return nativeNotice(name, method, json);
-          return nativeCall(name, method, json).then((value) =>
-            value === "" ? undefined : JSON.parse(value),
-          );
-        };
-      },
-    },
-  ) as T;
+  const get = (_: object, method: string | symbol) =>
+    typeof method === "string" ? (...args: unknown[]) => forward(name, method, args) : undefined;
+  return new Proxy({}, { get }) as T;
+}
+
+/** Calls the implementation the app provided, or else sends the call to the host in its method's shape. */
+function forward(name: string, method: string, args: unknown[]): unknown {
+  const implementation = provided.get(name) as
+    | Record<string, (...args: unknown[]) => unknown>
+    | undefined;
+  if (implementation?.[method]) return implementation[method](...args);
+  const json = JSON.stringify(args.map((arg) => arg ?? null));
+  const kind = kinds.get(name)?.[method];
+  if (kind === "stream")
+    return nativeStream(name, method, json, (value) => JSON.parse(value) as unknown);
+  if (kind === "notice") return nativeNotice(name, method, json);
+  return nativeCall(name, method, json).then((value) =>
+    value === "" ? undefined : JSON.parse(value),
+  );
 }
 
 /** @internal Which methods of a native interface are streams or notices, from its surface, so calls through the host take the right shape. */

@@ -1,12 +1,12 @@
 {
   "name": "tscore-repo",
   "private": true,
-  "type": "module",
   "workspaces": [
     "packages/*",
     "packages/tscore/test/kitchen",
     "starters/*"
   ],
+  "type": "module",
   "scripts": {
     "test": "vp run --cache -r test",
     "check": "vp run --cache -r check",

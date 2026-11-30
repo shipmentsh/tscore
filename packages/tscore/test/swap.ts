@@ -6,8 +6,8 @@ import { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } f
 import { dirname, join, relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { run as runTool } from "../cli/build.ts";
-import { adb } from "../cli/control.ts";
+import { adb } from "../cli/android/adb.ts";
+import { run as runTool } from "../cli/tools.ts";
 
 const platform = process.argv[2] ?? "mac";
 const android = platform === "android";

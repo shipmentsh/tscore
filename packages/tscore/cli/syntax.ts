@@ -93,16 +93,16 @@ export function hasTag(symbol: ts.Symbol, name: string): boolean {
   );
 }
 
+/** The suffixes of tsc-ts's packages for each C library a system can have; other systems have one, without a suffix. */
+const libcs: Partial<Record<NodeJS.Platform, string[]>> = {
+  linux: ["-gnu", "-musl"],
+  win32: ["-msvc"],
+};
+
 /** TypeScript 7's lib files, which tsc-ts's package for this system carries. */
 const libraryDirectory = (() => {
   const api = createRequire(createRequire(import.meta.url).resolve("tsc-ts/package.json"));
-  const libc =
-    process.platform === "linux"
-      ? ["-gnu", "-musl"]
-      : process.platform === "win32"
-        ? ["-msvc"]
-        : [""];
-  for (const suffix of libc) {
+  for (const suffix of libcs[process.platform] ?? [""]) {
     try {
       const lib = join(
         dirname(api.resolve(`@tsc-ts/${process.platform}-${process.arch}${suffix}/package.json`)),

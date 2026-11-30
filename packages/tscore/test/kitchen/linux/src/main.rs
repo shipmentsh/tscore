@@ -110,7 +110,7 @@ async fn check(core: KitchenCore) -> Result<(), tscore::CoreError> {
 fn main() {
     let arguments: Vec<String> = std::env::args().collect();
     let storage = std::path::PathBuf::from(&arguments[1]);
-    let core = KitchenCore::new(FakeDevice, tscore::Handlers { storage, ..Default::default() });
+    let core = KitchenCore::with_handlers(FakeDevice, tscore::Handlers { storage, ..Default::default() });
     println!("kept at start: {}", core.notes().len());
     if arguments.get(2).is_some_and(|argument| argument == "again") {
         return;

@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { expect, test } from "vite-plus/test";
 
-import { writeStage } from "../cli/build.ts";
+import { writeStage } from "../cli/build/stage/index.ts";
 
 test("clearing the stage leaves the folders its links lead to alone", () => {
   const root = mkdtempSync(join(tmpdir(), "tscore-stage-"));

@@ -11,8 +11,10 @@ import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { devPort, loadProject, run as runTool, runningDev, which } from "../cli/build.ts";
-import { dllFile } from "../cli/generate.ts";
+import { loadProject } from "../cli/build/project.ts";
+import { devPort, runningDev } from "../cli/dev/reach.ts";
+import { dllFile } from "../cli/generate/turns.ts";
+import { run as runTool, which } from "../cli/tools.ts";
 import { startUsbmuxd } from "./cable.ts";
 
 const kitchen = join(import.meta.dirname, "kitchen");

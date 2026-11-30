@@ -6,10 +6,12 @@ units the archive left out, so the embedder's link failed, and the emitter turne
 copied what Node shares. A library now takes its features from executableLinkFeatures, as the native lane's library
 build already does, and its archive carries the two units. AbortController and AbortSignal need the EventTarget unit and
 timers, which an async_free archive doesn't link, and crashed at first use on Apple, so a library refuses them (SC4005).
+Adoption holds each node it finds until that node's own conversion, so a child object only its shared parent's fields
+held isn't freed when the parent converts first (from the maintainer's version, vercel-labs/scriptc#4218).
 Upstream candidate.
 
 diff --git a/packages/compiler/src/backend/library-pack.test.ts b/packages/compiler/src/backend/library-pack.test.ts
-index b7f4bc338..38f2c9d3a 100644
+index b7f4bc338b..38f2c9d3a1 100644
 --- a/packages/compiler/src/backend/library-pack.test.ts
 +++ b/packages/compiler/src/backend/library-pack.test.ts
 @@ -45,6 +45,8 @@ describe("library archive runtime gates", () => {
@@ -22,7 +24,7 @@ index b7f4bc338..38f2c9d3a 100644
      for (const gate of gates) {
        expect(libraryArchiveFeatures({ ...base, [gate]: true }), gate).toEqual({
 diff --git a/packages/compiler/src/backend/library-pack.ts b/packages/compiler/src/backend/library-pack.ts
-index 1f920e29c..95787cde3 100644
+index 1f920e29c0..95787cde34 100644
 --- a/packages/compiler/src/backend/library-pack.ts
 +++ b/packages/compiler/src/backend/library-pack.ts
 @@ -43,6 +43,8 @@ export function libraryArchiveFeatures(options: LibArchiveOptions): NativeLinkFe
@@ -35,10 +37,10 @@ index 1f920e29c..95787cde3 100644
      dynAsync: false,
      events: false,
 diff --git a/packages/compiler/src/backend/llvm/dyn.ts b/packages/compiler/src/backend/llvm/dyn.ts
-index 31d2c1507..2e8803915 100644
+index 5c37cdc954..1d5d1eca42 100644
 --- a/packages/compiler/src/backend/llvm/dyn.ts
 +++ b/packages/compiler/src/backend/llvm/dyn.ts
-@@ -3364,7 +3364,7 @@ export class LlDyn {
+@@ -3376,7 +3376,7 @@ export class LlDyn {
     * node only when something else holds it.
     *
     * The plain helper itself where the program does not link the adoption
@@ -48,7 +50,7 @@ index 31d2c1507..2e8803915 100644
     * (adoptsAtTypedSlot). */
    dynCheckAdoptingHelper(t: IrType, preserveRefs: boolean, borrowed: boolean): string {
 diff --git a/packages/compiler/src/backend/llvm/emitter.ts b/packages/compiler/src/backend/llvm/emitter.ts
-index 757c315d6..c8511a52c 100644
+index 26f2ffbede..8e536989a2 100644
 --- a/packages/compiler/src/backend/llvm/emitter.ts
 +++ b/packages/compiler/src/backend/llvm/emitter.ts
 @@ -3011,9 +3011,7 @@ export class LlEmitter {
@@ -63,10 +65,10 @@ index 757c315d6..c8511a52c 100644
        isErrorClass: (name) => this.classMeta.get(name)?.root.def.name === "%Error",
        classRootOf: (name) => this.classMeta.get(name)?.root.def.name,
 diff --git a/packages/compiler/src/backend/native/contracts.ts b/packages/compiler/src/backend/native/contracts.ts
-index 8b18f3e41..dacd28f22 100644
+index a650fcd2f6..ce3730da4b 100644
 --- a/packages/compiler/src/backend/native/contracts.ts
 +++ b/packages/compiler/src/backend/native/contracts.ts
-@@ -564,6 +564,8 @@ export interface LibArchiveOptions {
+@@ -566,6 +566,8 @@ export interface LibArchiveOptions {
     * every cache tier keys it automatically; omitted = the classic
     * archive, unchanged. */
    threadInstances?: boolean;
@@ -76,7 +78,7 @@ index 8b18f3e41..dacd28f22 100644
    dynInvoke?: boolean;
    /** Buffer.prototype methods on checked-dynamic values: scr_bytes_dyn.c,
 diff --git a/packages/compiler/src/backend/native/library.ts b/packages/compiler/src/backend/native/library.ts
-index 9361f4498..0ae8437ee 100644
+index 9361f44980..0ae8437ee4 100644
 --- a/packages/compiler/src/backend/native/library.ts
 +++ b/packages/compiler/src/backend/native/library.ts
 @@ -123,6 +123,8 @@ export async function compileLibArchive(opts: LibArchiveOptions): Promise<void>
@@ -89,10 +91,10 @@ index 9361f4498..0ae8437ee 100644
    const cflags = [
      "-std=c11",
 diff --git a/packages/compiler/src/index.ts b/packages/compiler/src/index.ts
-index 61fdde666..4fe640893 100644
+index 95b6605b5d..029cc61640 100644
 --- a/packages/compiler/src/index.ts
 +++ b/packages/compiler/src/index.ts
-@@ -183,7 +183,7 @@ import {
+@@ -187,7 +187,7 @@ import {
    updateSidecarIdentity,
  } from "./library/sidecar.js";
  import { type IrModule, type SrcLoc } from "./ir/ir.js";
@@ -101,7 +103,7 @@ index 61fdde666..4fe640893 100644
  import { serializeModuleParts } from "./ir/serialize.js";
  import { readTextParts, writeTextParts } from "./text-parts.js";
  import { validateModule } from "./ir/validate.js";
-@@ -2636,28 +2636,9 @@ async function compileTracked(
+@@ -2642,28 +2642,9 @@ async function compileTracked(
   * program under emission "llvm" reports SC3001). */
  
  function libraryNativeFeatures(mod: IrModule, backend: "llvm"): EarlyLibraryNativeFeatures {
@@ -131,7 +133,7 @@ index 61fdde666..4fe640893 100644
      ...(mod.lib?.identity !== undefined ? { buildId: mod.lib.identity.buildId } : {}),
    };
  }
-@@ -2724,6 +2705,7 @@ async function compileLibraryNative(
+@@ -2730,6 +2711,7 @@ async function compileLibraryNative(
        "SC3002",
        nativeCodegenTargetRefusal() ?? "unsupported library target",
      );
@@ -139,7 +141,7 @@ index 61fdde666..4fe640893 100644
    const archiveOptions: Parameters<typeof compileExternalCLibrary>[0] = {
      cPath: llvmPath,
      ...(programSource !== undefined ? { programSource } : {}),
-@@ -2740,25 +2722,7 @@ async function compileLibraryNative(
+@@ -2746,25 +2728,7 @@ async function compileLibraryNative(
      optimization: profile.optimization,
      ...(localizeSymbols !== undefined ? { localizeSymbols } : {}),
      ...(profile.instancePerThread ? { threadInstances: true } : {}),
@@ -167,7 +169,7 @@ index 61fdde666..4fe640893 100644
    if (packTarget !== null) await compilePackedLibrary(archiveOptions, packTarget);
    else await compileExternalCLibrary(archiveOptions);
 diff --git a/packages/compiler/src/library/ir-policy.ts b/packages/compiler/src/library/ir-policy.ts
-index 99ac9e723..6cf1248c4 100644
+index 99ac9e723d..6cf1248c4f 100644
 --- a/packages/compiler/src/library/ir-policy.ts
 +++ b/packages/compiler/src/library/ir-policy.ts
 @@ -217,6 +217,7 @@ export function moduleLibAsyncSurface(mod: IrModule): { surface: string; loc: Sr
@@ -179,7 +181,7 @@ index 99ac9e723..6cf1248c4 100644
      [features.dynAsync, "the checked-dynamic async surface"],
      [features.dc, "the diagnostics_channel surface"],
 diff --git a/packages/compiler/src/library/library-cache.test.ts b/packages/compiler/src/library/library-cache.test.ts
-index d58165946..1ca4cf558 100644
+index 3a1cec538b..3a9228462e 100644
 --- a/packages/compiler/src/library/library-cache.test.ts
 +++ b/packages/compiler/src/library/library-cache.test.ts
 @@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "
@@ -511,8 +513,33 @@ index d58165946..1ca4cf558 100644
      },
      frontend: tracker.snapshot(),
    };
+@@ -695,22 +515,8 @@ test("a dev library reuses cached LLVM only when an edit keeps source positions"
+     irPath: f.irPath,
+     sidecarPath: f.sidecarPath,
+     native: {
+-      backend: "llvm",
+-      regex: false,
+-      assert: false,
+-      inspect: false,
+-      symbol: false,
+-      bigint: false,
+-      searchParams: false,
+-      emitter: false,
+-      zlib: false,
+-      x509: false,
+-      copying: false,
+-      textDecoderLegacy: false,
+-      bigintBytes: false,
+-      mutableBuffers: false,
+-      dynInvoke: false,
+-      fnMemberProps: false,
++      backend: "llvm" as const,
++      ...noLinkFeatures(),
+     },
+     frontend: tracker.snapshot(),
+     semantic: { mod: semanticMod, sources: new Map([[f.source, sourceBefore]]) },
 diff --git a/packages/compiler/src/library/library-cache.ts b/packages/compiler/src/library/library-cache.ts
-index f5d63da0a..5522e4948 100644
+index a5698856ff..cf19a2e253 100644
 --- a/packages/compiler/src/library/library-cache.ts
 +++ b/packages/compiler/src/library/library-cache.ts
 @@ -5,6 +5,10 @@ import { deserialize as deserializeV8, serialize as serializeV8 } from "node:v8"
@@ -526,7 +553,7 @@ index f5d63da0a..5522e4948 100644
  import {
    frontendInputsSemanticallyMatch,
    frontendInputsStillMatch,
-@@ -62,42 +66,14 @@ interface EarlyLibraryCacheStamp {
+@@ -63,42 +67,14 @@ interface EarlyLibraryCacheStamp {
    integrity: string;
  }
  
@@ -574,7 +601,7 @@ index f5d63da0a..5522e4948 100644
  
  export interface EarlyLibraryCacheOptions {
    profilePath: string;
-@@ -141,23 +117,7 @@ export interface SemanticLibraryCacheHit {
+@@ -142,23 +118,7 @@ export interface SemanticLibraryCacheHit {
    changedSources: string[];
  }
  
@@ -599,8 +626,20 @@ index f5d63da0a..5522e4948 100644
  
  function validNativeFeatures(value: unknown): value is EarlyLibraryNativeFeatures {
    return validSharedNativeFeatures<EarlyLibraryNativeFeatures>(
+diff --git a/packages/compiler/test/ts7/baselines/order-parity/tests/corpus/dyn-typed-slot-shared-parent.ts.json b/packages/compiler/test/ts7/baselines/order-parity/tests/corpus/dyn-typed-slot-shared-parent.ts.json
+new file mode 100644
+index 0000000000..05c2aeef97
+--- /dev/null
++++ b/packages/compiler/test/ts7/baselines/order-parity/tests/corpus/dyn-typed-slot-shared-parent.ts.json
+@@ -0,0 +1,6 @@
++{
++ "order": [
++  "<repo>/tests/corpus/dyn-typed-slot-shared-parent.ts"
++ ],
++ "diags": []
++}
 diff --git a/packages/runtime-pack-common/library-matrix.mjs b/packages/runtime-pack-common/library-matrix.mjs
-index 625f7dfad..9ea16a9f9 100644
+index 625f7dfad4..9ea16a9f93 100644
 --- a/packages/runtime-pack-common/library-matrix.mjs
 +++ b/packages/runtime-pack-common/library-matrix.mjs
 @@ -45,6 +45,14 @@ export function withLibraryRuntimeFlavors(matrix) {
@@ -618,8 +657,60 @@ index 625f7dfad..9ea16a9f9 100644
    ]);
    const libraryUnits = [
      ...matrix.runtime_units.filter(
+diff --git a/packages/runtime/src/scr_decl_adopt.c b/packages/runtime/src/scr_decl_adopt.c
+index b8ca06d335..4c9a1932ca 100644
+--- a/packages/runtime/src/scr_decl_adopt.c
++++ b/packages/runtime/src/scr_decl_adopt.c
+@@ -60,7 +60,10 @@ static void scr_decl_adopt_push(ScrDeclAdoptList *list, ScrDyn *node, ScrDyn *ca
+     list->items = realloc(list->items, list->cap * sizeof *list->items);
+     if (!list->items) scr_trap("scriptc: out of memory\n");
+   }
+-  list->items[list->len].node = node;
++  /* The list holds the node: converting a parent releases the source fields
++   * that are this node's only other holders, and the walk converts in
++   * discovery order, so a shared child must stay alive until its own turn. */
++  list->items[list->len].node = scr_dyn_retain(node);
+   list->items[list->len].capsule = capsule;
+   list->len++;
+ }
+@@ -294,6 +297,7 @@ static void scr_decl_adopt_run(ScrDyn *source, ScrDyn *capsule, bool lenient, bo
+     ScrDeclAdopt *item = &list.items[i];
+     if (ok && item->node->kind != SCR_DYN_TYPED_REF) scr_dyn_decl_become(item->node, item->capsule);
+     scr_dyn_release(item->capsule);
++    scr_dyn_release(item->node);
+   }
+   free(list.items);
+ }
+diff --git a/tests/corpus/dyn-typed-slot-shared-parent.ts b/tests/corpus/dyn-typed-slot-shared-parent.ts
+new file mode 100644
+index 0000000000..8362d1f0bd
+--- /dev/null
++++ b/tests/corpus/dyn-typed-slot-shared-parent.ts
+@@ -0,0 +1,15 @@
++// A typed slot's adoption converts a shared parent before the child the
++// parent's two fields are the only holders of. The child has to stay alive
++// through the parent's conversion so its own conversion reaches it, and the
++// two fields stay one object on both sides.
++type Cell = { value: number; left: Cell | undefined; right: Cell | undefined };
++
++const root: any = { value: 1 };
++root.left = { value: 2, left: undefined, right: undefined };
++root.right = root.left;
++const holder: any = root;
++const typed: Cell = root;
++typed.left!.value = 7;
++console.log("fields:", typed.left === typed.right, root.left === root.right);
++console.log("value:", typed.left!.value, root.left!.value, holder.left!.value);
++console.log("same:", typed.left === root.left, root.right === root.left);
+diff --git a/tests/harness/corpus-costs/dyn-typed-slot-shared-parent.ts.json b/tests/harness/corpus-costs/dyn-typed-slot-shared-parent.ts.json
+new file mode 100644
+index 0000000000..d169b92cc5
+--- /dev/null
++++ b/tests/harness/corpus-costs/dyn-typed-slot-shared-parent.ts.json
+@@ -0,0 +1 @@
++{ "plain": 2000 }
 diff --git a/tests/harness/library-asyncfree.test.ts b/tests/harness/library-asyncfree.test.ts
-index 8ac18cd71..3b9022f93 100644
+index 8ac18cd71e..3b9022f939 100644
 --- a/tests/harness/library-asyncfree.test.ts
 +++ b/tests/harness/library-asyncfree.test.ts
 @@ -73,6 +73,16 @@ describe("async_free detection over the IR", () => {
@@ -640,7 +731,7 @@ index 8ac18cd71..3b9022f93 100644
      expect(
        await surfaceOf(
 diff --git a/tests/harness/library-mode.test.ts b/tests/harness/library-mode.test.ts
-index 5e2f0c070..52801ab31 100644
+index a69fdeddba..de8ddefc36 100644
 --- a/tests/harness/library-mode.test.ts
 +++ b/tests/harness/library-mode.test.ts
 @@ -76,8 +76,7 @@
@@ -689,7 +780,7 @@ index 5e2f0c070..52801ab31 100644
      const probe = buildProbe("traps", archive, outDir, { sanitize: true });
 diff --git a/tests/library-mode/dynamic-units/main.ts b/tests/library-mode/dynamic-units/main.ts
 new file mode 100644
-index 000000000..6b738611a
+index 0000000000..6b738611af
 --- /dev/null
 +++ b/tests/library-mode/dynamic-units/main.ts
 @@ -0,0 +1,32 @@
@@ -727,7 +818,7 @@ index 000000000..6b738611a
 +}
 diff --git a/tests/library-mode/dynamic-units/probe.c b/tests/library-mode/dynamic-units/probe.c
 new file mode 100644
-index 000000000..fba327c89
+index 0000000000..fba327c896
 --- /dev/null
 +++ b/tests/library-mode/dynamic-units/probe.c
 @@ -0,0 +1,26 @@
@@ -759,7 +850,7 @@ index 000000000..fba327c89
 +}
 diff --git a/tests/library-mode/dynamic-units/profile.json b/tests/library-mode/dynamic-units/profile.json
 new file mode 100644
-index 000000000..0516b4bcd
+index 0000000000..0516b4bcd0
 --- /dev/null
 +++ b/tests/library-mode/dynamic-units/profile.json
 @@ -0,0 +1,18 @@

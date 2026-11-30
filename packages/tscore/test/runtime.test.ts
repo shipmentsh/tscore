@@ -3,7 +3,9 @@ import { join } from "node:path";
 // The runtime under a real core: the kitchen fixture, staged as tscore build stages it, with its generated entry and native forwarders.
 import { beforeAll, beforeEach, expect, test } from "vite-plus/test";
 
-import { check, loadProject, stage } from "../cli/build.ts";
+import { check } from "../cli/build/check.ts";
+import { loadProject } from "../cli/build/project.ts";
+import { stage } from "../cli/build/stage/index.ts";
 import { derived, expose, state } from "../src/index.ts";
 import { sqlite } from "../src/native.ts";
 import {
