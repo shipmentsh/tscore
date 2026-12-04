@@ -17,6 +17,15 @@ internal sealed partial class Grants(IEnumerable<string> lines)
 
   public bool Allows(string kind, string value) => lines.Contains($"{kind} {value}");
 
+  /// <summary>Whether a grant of this kind names the app:/ path's folder or a folder above it.</summary>
+  public bool AllowsFolder(string kind, string path) => lines.Any(line =>
+  {
+    if (!line.StartsWith($"{kind} ", StringComparison.Ordinal)) return false;
+    var folder = line[(kind.Length + 1)..];
+    if (folder.EndsWith('/')) folder = folder[..^1];
+    return path == folder || path.StartsWith($"{folder}/", StringComparison.Ordinal);
+  });
+
   [GeneratedRegex(@"/(%2e|\.){1,2}(/|$)", RegexOptions.IgnoreCase)]
   private static partial Regex DotSegment();
 

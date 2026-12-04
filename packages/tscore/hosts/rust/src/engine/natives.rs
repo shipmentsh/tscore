@@ -19,16 +19,23 @@ impl Engine {
 
     /// Answers a native call. A stream answers until it ends or the core stops it.
     async fn reply(&self, id: i64, method: &str, result: Result<NativeResult, CoreError>) {
+        let key = (self.generation, id);
+        if !matches!(result, Ok(NativeResult::Stream(_))) {
+            self.shared.streams.lock().unwrap().remove(&key);
+        }
         match result {
             Ok(NativeResult::Value(json)) => self.answer(id, true, &json, false),
             Ok(NativeResult::None) => self.answer(id, true, "null", false),
             Ok(NativeResult::Stream(values)) => {
-                if !self.is_running() {
-                    values.close();
+                let waited = self.shared.streams.lock().unwrap().get_mut(&key).map(|slot| *slot = Some(values.clone())).is_some();
+                if !waited {
+                    // Stopped before the app gave its stream, or an older core's.
+                    end(values);
+                    if self.is_running() {
+                        self.answer(id, true, "", false);
+                    }
                     return;
                 }
-                let key = (self.generation, id);
-                self.shared.streams.lock().unwrap().insert(key, values.clone());
                 while let Ok(value) = values.recv().await {
                     self.answer(id, true, &value, true);
                 }
@@ -44,8 +51,13 @@ impl Engine {
     pub(crate) fn native(&self, id: i64, interface: Option<String>, method: Option<String>, arguments: Option<&str>) {
         match NativeArguments::parse(arguments.unwrap_or("[]")) {
             Ok(arguments) => {
+                if id != 0 {
+                    self.shared.streams.lock().unwrap().insert((self.generation, id), None);
+                }
                 let request = NativeRequest { id, generation: self.generation, interface: interface.unwrap_or_default(), method: method.unwrap_or_default(), arguments };
-                let _ = self.shared.natives.try_send(request);
+                if self.shared.natives.try_send(request).is_err() {
+                    self.shared.streams.lock().unwrap().remove(&(self.generation, id));
+                }
             }
             Err(error) => self.refuse(id, &error.code, &error.message),
         }
@@ -53,7 +65,7 @@ impl Engine {
 
     /// The core stopped a native stream.
     pub(crate) fn stop_native(&self, target: i64) {
-        if let Some(values) = self.shared.streams.lock().unwrap().remove(&(self.generation, target)) {
+        if let Some(Some(values)) = self.shared.streams.lock().unwrap().remove(&(self.generation, target)) {
             end(values);
         }
     }

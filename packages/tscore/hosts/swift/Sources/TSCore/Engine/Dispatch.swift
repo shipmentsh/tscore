@@ -7,7 +7,8 @@ extension Engine {
     do {
       message = try Engine.decoder.decode(Outgoing.self, from: data)
     } catch {
-      return log.fault("unreadable message from the core: \(String(describing: error), privacy: .public)")
+      log.fault("unreadable message from the core: \(String(describing: error), privacy: .public)")
+      return refuseUnreadable(data, error)
     }
     switch message.op {
     case "reply", "fail": settle(message)
@@ -18,6 +19,14 @@ extension Engine {
     case "native.stop": lock.withLock { nativeTasks.removeValue(forKey: message.target ?? 0) }?.cancel()
     default: io.handle(message)
     }
+  }
+
+  /// A request that didn't decode still gets an answer, so the core's promise doesn't wait forever.
+  private func refuseUnreadable(_ data: Data, _ error: any Error) {
+    guard let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let id = fields["id"] as? Int, id > 0,
+      let op = fields["op"] as? String, !["reply", "fail", "state", "event"].contains(op)
+    else { return }
+    refuse(id, code: "invalid", message: "The host couldn't read the core's \(op) request: \(error)", generation: io.generation)
   }
 
   /// A call's reply or failure, handed to its caller when the turn ends.

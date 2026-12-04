@@ -28,14 +28,14 @@ public sealed partial class Engine
     });
   }
 
-  /// <summary>Reads one JSON line, calls the core with it, and answers with one JSON line.</summary>
+  /// <summary>Reads one line and hands it to the core, which checks its token and makes the call; answers with one JSON line.</summary>
   private async Task AnswerControl(TcpClient client)
   {
     using var _ = client;
     try
     {
       var stream = client.GetStream();
-      var reply = await ControlReplyTo(await new StreamReader(stream).ReadLineAsync());
+      var reply = await ControlReplyTo(await new StreamReader(stream).ReadLineAsync() ?? "");
       await stream.WriteAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(reply, HostJson.Wire.ControlReply) + "\n"));
     }
     catch (IOException)
@@ -43,25 +43,17 @@ public sealed partial class Engine
     }
   }
 
-  private async Task<ControlReply> ControlReplyTo(string? line)
+  private async Task<ControlReply> ControlReplyTo(string line)
   {
     try
     {
-      var request = JsonSerializer.Deserialize(line ?? "", HostJson.Wire.ControlRequest);
-      if (request?.Call is not { } call) throw new JsonException();
-      return new(true, await CallAsync(call, request.Args ?? "[]", request.Model ?? 0));
+      return new(true, await CallAsync("tscore.control", JsonSerializer.Serialize(new[] { line }, HostJson.Wire.StringArray)));
     }
     catch (CoreError error)
     {
       return new(false, Code: error.Code, Message: error.Message);
     }
-    catch (JsonException)
-    {
-      return new(false, Code: "invalid", Message: "send one JSON line, like {\"call\":\"tscore.state\"}");
-    }
   }
 }
-
-internal sealed record ControlRequest(string? Call, string? Args, long? Model);
 
 internal sealed record ControlReply(bool Ok, string? Value = null, string? Code = null, string? Message = null);

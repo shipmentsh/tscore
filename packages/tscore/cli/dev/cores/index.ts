@@ -26,6 +26,7 @@ function heard(message: ToCores) {
   else {
     cores.api = message.parts;
     cores.budgets = message.budgets;
+    cores.ports = message.ports;
     for (const connection of cores.connections) checkApi(connection);
   }
 }

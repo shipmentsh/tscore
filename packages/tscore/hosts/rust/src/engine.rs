@@ -48,7 +48,9 @@ pub(crate) struct Shared {
     last_seq: AtomicI64,
     listeners: Mutex<HashMap<i64, async_channel::Sender<Value>>>,
     natives: async_channel::Sender<NativeRequest>,
-    pub(crate) streams: Mutex<HashMap<(u32, i64), async_channel::Receiver<String>>>,
+    /// Native calls the core is waiting on, by generation and id, with their stream once the app gives one. A call the
+    /// core stops is removed, so a stream that comes later is closed at once.
+    pub(crate) streams: Mutex<HashMap<(u32, i64), Option<async_channel::Receiver<String>>>>,
     budgets: HashMap<String, Duration>,
     born: Instant,
     /// When the running turn started, in ms since `born` plus one; 0 between turns.
@@ -88,7 +90,7 @@ pub struct Started {
 }
 
 impl Engine {
-    /// Starts the core on its own thread, on the main thread, and returns what the generated code reads from it.
+    /// Starts the core on a thread of its own, and returns what the generated code reads from it. Call it on the main thread.
     pub fn start(name: &str, grants: &[&str], handlers: Handlers, library: CoreLibrary, budgets: &[(&str, u64)], kept: &[&str], dev: Option<Dev>) -> Started {
         static RUNNING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
         let fresh = RUNNING.lock().unwrap().insert(name.to_string());
@@ -118,12 +120,14 @@ impl Engine {
             io: Io::default(),
         });
         let engine = Engine { shared, generation: 0 };
+        engine.tell_system();
         if engine.shared.dev.is_some() {
             engine.clone().follow_dev(library);
         } else {
             engine.start_thread(Core::Compiled(library));
         }
         engine.watch_network();
+        engine.watch_time_zone();
         engine.watch_stuck_turns();
         #[cfg(debug_assertions)]
         engine.serve_control();

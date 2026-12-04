@@ -7,6 +7,7 @@ const platforms = {
   android: "Android",
   windows: "Windows",
   linux: "Linux",
+  web: "Web",
 };
 const names = Object.keys(platforms).join(", ");
 
@@ -35,6 +36,7 @@ export const copy = {
       ),
     windows: (app: string) => `start windows/${app}/${app}.csproj  (on Windows)`,
     linux: "cargo run --manifest-path linux/Cargo.toml  (on Linux)",
+    web: line(`cd web && ${manager} run dev`, "the web app, in your browser"),
     test: line(`${manager} run test`, "the core's tests, in Vitest"),
     setup: line(`${runs} tscore setup`, "once, before a device or release build"),
   },

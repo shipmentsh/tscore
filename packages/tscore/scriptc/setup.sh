@@ -2,9 +2,10 @@
 # Puts the pinned, patched scriptc into the folder given (tscore setup passes ~/.tscore/scriptc-0.5.0), and does
 # nothing when it's already there. Where tscore's releases have it prebuilt for this system, tag and patches, with its
 # sha256 in prebuilt.txt, it downloads that; otherwise, or with TSCORE_SCRIPTC_SOURCE set, it builds it, which needs git,
-# node, pnpm 11 and curl, with Xcode on a Mac, clang on Linux, or Git Bash on Windows (x64 only). With ANDROID_NDK_ROOT
-# set, as tscore setup does when there's an NDK, it also builds the Android runtime pack. Linux, Windows and Android
-# builds use Zig 0.16.0, which it fetches into <folder>/zig.
+# node, pnpm 11 and curl, with Xcode on a Mac, clang on Linux, or Git Bash and x64 Node on Windows, which runs emulated
+# on ARM64 Windows. With ANDROID_NDK_ROOT set, as tscore setup does when there's an NDK, it also builds the Android
+# runtime pack, and with TSCORE_WINDOWS_ARM64 set, as tscore setup does when Visual Studio has its ARM64 build tools, the
+# ARM64 Windows one. Linux, Windows and Android builds use Zig 0.16.0, which it fetches into <folder>/zig.
 set -eu
 : "${1:?usage: setup.sh <folder>}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -13,17 +14,23 @@ PATCHES="$HERE/patches"
 
 sha256() { if command -v shasum >/dev/null; then shasum -a 256; else sha256sum; fi | cut -d' ' -f1; }
 
-# What a finished build was made from: the tag, the patches, and whether it has the Android pack, which a build without
-# ANDROID_NDK_ROOT doesn't need.
+# What a finished build was made from: the tag, the patches, and the optional packs it has: Android's, which a build
+# without ANDROID_NDK_ROOT doesn't need, and ARM64 Windows', which one without TSCORE_WINDOWS_ARM64 doesn't.
 PATCHED="$(cat "$PATCHES"/*.patch | sha256)"
-STAMP="$VERSION $PATCHED${ANDROID_NDK_ROOT:+ android}"
+EXTRAS="${ANDROID_NDK_ROOT:+ android}${TSCORE_WINDOWS_ARM64:+ arm64}"
+STAMP="$VERSION $PATCHED$EXTRAS"
 mkdir -p "$1"
 cd "$1"
 ARCH="$(uname -m | sed -e s/aarch64/arm64/ -e s/x86_64/x64/)"
 case "$(uname -s)" in
-  MINGW* | MSYS* | CYGWIN*) OS=Windows EXE=.exe ;;
+  # scriptc's Windows build is x64 only, so it follows Node, which runs emulated on ARM64 Windows.
+  MINGW* | MSYS* | CYGWIN*) OS=Windows EXE=.exe ARCH="$(node -p process.arch)" ;;
   *) OS="$(uname -s)" EXE= ;;
 esac
+if [ "$OS-$ARCH" = Windows-arm64 ]; then
+  echo "scriptc builds on Windows with x64 Node, which ARM64 Windows runs emulated: install it from nodejs.org" >&2
+  exit 1
+fi
 if { [ "$OS" != Darwin ] || [ -n "${ANDROID_NDK_ROOT:-}" ]; } && [ ! -e zig ]; then
   case "$OS-$ARCH" in
     Darwin-arm64) ZIG=zig-aarch64-macos-0.16.0 SUM=b23d70deaa879b5c2d486ed3316f7eaa53e84acf6fc9cc747de152450d401489 ;;
@@ -45,7 +52,15 @@ if { [ "$OS" != Darwin ] || [ -n "${ANDROID_NDK_ROOT:-}" ]; } && [ ! -e zig ]; t
 fi
 PATH="$(pwd)/zig:$PATH"
 
-if [ -f built ] && { [ "$(cat built)" = "$STAMP" ] || [ "$(cat built)" = "$STAMP android" ]; }; then
+# Built as asked: the same version and patches, with at least the optional packs asked for.
+fits() {
+  [ -f built ] || return 1
+  case "$(cat built) " in "$VERSION $PATCHED "*) ;; *) return 1 ;; esac
+  for extra in $EXTRAS; do
+    case "$(cat built) " in *" $extra "*) ;; *) return 1 ;; esac
+  done
+}
+if fits; then
   echo "scriptc $VERSION is already built in $(pwd)"
   exit 0
 fi
@@ -56,15 +71,20 @@ ASSET="scriptc-${VERSION#v}-$(echo "$PATCHED" | cut -c1-12)-$(echo "$OS" | tr '[
 SUM="$(awk -v name="$ASSET" '$1 == name { print $2 }' "$HERE/prebuilt.txt" 2>/dev/null || true)"
 if [ -n "$SUM" ] && [ -z "${TSCORE_SCRIPTC_SOURCE:-}" ]; then
   echo "Downloading the prebuilt $ASSET"
-  if curl -fsSL "${TSCORE_SCRIPTC_RELEASES:-https://github.com/app-foundation/tscore/releases/download}/${ASSET%-*-*.tar.xz}/$ASSET" -o "$ASSET" && [ "$(sha256 < "$ASSET")" = "$SUM" ]; then
+  if curl -fsSL "${TSCORE_SCRIPTC_RELEASES:-https://github.com/shipmentsh/tscore/releases/download}/${ASSET%-*-*.tar.xz}/$ASSET" -o "$ASSET" && [ "$(sha256 < "$ASSET")" = "$SUM" ]; then
     rm -rf native src src.partial patched
     tar -xJf "$ASSET" native built
     rm "$ASSET"
-    echo "scriptc $VERSION is in $(pwd)"
-    exit 0
+    if fits; then
+      echo "scriptc $VERSION is in $(pwd)"
+      exit 0
+    fi
+    rm -rf native built
+    echo "$ASSET was packed without what this setup needs, so scriptc builds from source" >&2
+  else
+    rm -f "$ASSET"
+    echo "$ASSET didn't download or didn't match its sha256 in prebuilt.txt, so scriptc builds from source" >&2
   fi
-  rm -f "$ASSET"
-  echo "$ASSET didn't download or didn't match its sha256 in prebuilt.txt, so scriptc builds from source" >&2
 fi
 for tool in git node pnpm; do
   command -v "$tool" >/dev/null || { echo "scriptc's build needs $tool on PATH" >&2; exit 1; }
@@ -90,7 +110,24 @@ case "$OS-$ARCH" in
   Windows-x64) HELPER=win32-x64-msvc SUM=dfa5d4a770ff99a8e3e0b984e240f17e0e49ffccd5dc65cde027f36e13be72d5 ;;
   *) echo "no scriptc LLVM helper for $(uname -sm)" >&2; exit 1 ;;
 esac
-if [ ! -x "packages/llvm-$HELPER/bin/scriptc-llvm-codegen$EXE" ]; then
+# The published helper refuses ARM64 Windows, which patch 10 adds to its allowlist, so for it the helper is built from
+# LLVM's development archive, about 1 GB, with Visual Studio's CMake. The archive goes once the helper is built.
+if [ "$OS" = Windows ] && [ -n "${TSCORE_WINDOWS_ARM64:-}" ]; then
+  if [ ! -e packages/llvm-win32-x64-msvc/bin/allows-arm64 ]; then
+    command -v cmake >/dev/null || {
+      echo "building scriptc's LLVM helper for ARM64 Windows needs CMake: run tscore setup from a Developer Command Prompt for Visual Studio" >&2
+      exit 1
+    }
+    LLVM=clang+llvm-22.1.8-x86_64-pc-windows-msvc
+    rm -rf ../llvm "../$LLVM"
+    curl -fsSL "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/clang%2Bllvm-22.1.8-x86_64-pc-windows-msvc.tar.xz" -o ../llvm.tar.xz
+    sh scripts/verify-toolchain.sh ../llvm.tar.xz "$LLVM.tar.xz" || { rm ../llvm.tar.xz; exit 1; }
+    tar -xJf ../llvm.tar.xz -C .. && rm ../llvm.tar.xz && mv "../$LLVM" ../llvm
+    LLVM_DIR="$(cd ../llvm && pwd -W)/lib/cmake/llvm" node packages/llvm-win32-x64-msvc/scripts/build.mjs
+    rm -rf ../llvm
+    touch packages/llvm-win32-x64-msvc/bin/allows-arm64
+  fi
+elif [ ! -x "packages/llvm-$HELPER/bin/scriptc-llvm-codegen$EXE" ]; then
   curl -fsSL "https://registry.npmjs.org/@scriptc/llvm-$HELPER/-/llvm-$HELPER-${VERSION#v}.tgz" -o helper.tgz
   if [ "$(sha256 < helper.tgz)" != "$SUM" ]; then
     rm helper.tgz
@@ -104,6 +141,9 @@ case "$OS" in
   Linux) node "packages/runtime-linux-$ARCH-gnu/scripts/build.mjs" ;;
   Windows) node packages/runtime-win32-x64-msvc/scripts/build.mjs ;;
 esac
+if [ -n "${TSCORE_WINDOWS_ARM64:-}" ]; then
+  SCRIPTC_BUILD_CROSS=1 node packages/runtime-win32-arm64-msvc/scripts/build.mjs
+fi
 if [ -n "${ANDROID_NDK_ROOT:-}" ]; then node packages/runtime-android-arm64/scripts/build.mjs; fi
 # The native compiler: scriptc compiled by itself, which builds about twice as fast as scriptc under node. It finds the
 # runtime packs of the other targets beside its own, and is optimized with the profile profile.sh collected. Its build

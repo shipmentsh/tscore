@@ -6,6 +6,8 @@ import { dirname, join } from "node:path";
 
 import * as ts from "tsc-ts/api";
 
+import { ToolError } from "./errors.ts";
+
 export { ts };
 
 const kind =
@@ -132,7 +134,18 @@ export function optionsOf(config: string | undefined): ts.CompilerOptions {
       moduleResolution: ts.ModuleResolutionKind.Bundler,
       lib: ["lib.es2022.d.ts", "lib.dom.d.ts"],
     };
-  return ts.parseConfigFile(config, host).options;
+  const parsed = ts.parseConfigFile(config, host);
+  const errors = parsed.diagnostics.filter(
+    (diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error,
+  );
+  if (errors.length > 0)
+    throw new ToolError(
+      errors
+        .map((error) => `${config}: ${ts.flattenDiagnosticMessageText(error, "\n")}`)
+        .join("\n"),
+      "tsconfig",
+    );
+  return parsed.options;
 }
 
 export function createProgram(

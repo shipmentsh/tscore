@@ -25,6 +25,7 @@ export class Stream<T> {
   private listeners: ((value: T) => void)[] = [];
   private ended: (() => void)[] = [];
   private closer: (() => void) | null = null;
+  private done = false;
 
   on(listener: (value: T) => void): () => void {
     this.listeners = [...this.listeners, listener];
@@ -35,7 +36,8 @@ export class Stream<T> {
 
   /** Called once the app ends the stream, or after stop(). */
   onEnd(listener: () => void): void {
-    this.ended.push(listener);
+    if (this.done) listener();
+    else this.ended.push(listener);
   }
 
   /** Tells the app to stop. Values it sent before it heard are dropped. */
@@ -48,6 +50,7 @@ export class Stream<T> {
   /** @internal */
   start(closer: () => void): void {
     this.closer = closer;
+    this.done = false;
   }
 
   /** @internal */
@@ -59,6 +62,7 @@ export class Stream<T> {
   /** @internal */
   end(): void {
     this.closer = null;
+    this.done = true;
     const ended = this.ended;
     this.ended = [];
     for (const listener of ended) listener();

@@ -59,7 +59,7 @@ ${jniTurns("static jbyteArray reloaded")}
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
   JNIEnv *env;
   if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
-  jclass core = (*env)->FindClass(env, "app/foundation/tscore/ReloadedCore");
+  jclass core = (*env)->FindClass(env, "sh/shipment/tscore/ReloadedCore");
   JNINativeMethod methods[] = {{"start", "()[B", (void *)reloaded_start}, {"receive", "([B)[B", (void *)reloaded_receive}};
   if (!core || (*env)->RegisterNatives(env, core, methods, 2) != 0) return JNI_ERR;
   return JNI_VERSION_1_6;

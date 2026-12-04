@@ -4,26 +4,29 @@ import { dirname, join, relative, sep } from "node:path";
 import type { Stage } from "./index.ts";
 
 /**
- * A package scriptc compiles from its TypeScript ("scriptc": { "source": true }), as fdn is: its files are staged like the
- * core's, so its fetch and timers are tscore's too. tscore itself is left where it is. Returns its folder under the root.
+ * A package scriptc compiles from its TypeScript ("scriptc": { "source": true }): its files are staged like the
+ * core's, so its fetch and timers are tscore's too. tscore itself is left where it is. Gives a file's package folder under
+ * the root, reading each folder's package.json once.
  */
-export function sourcePackage(root: string, file: string): string | null {
-  for (
-    let folder = dirname(file);
-    relative(root, folder).startsWith(`node_modules${sep}`);
-    folder = dirname(folder)
-  ) {
+export function sourcePackages(root: string): (file: string) => string | null {
+  const known = new Map<string, string | null>();
+  const packageOf = (folder: string): string | null => {
+    if (!relative(root, folder).startsWith(`node_modules${sep}`)) return null;
+    const cached = known.get(folder);
+    if (cached !== undefined) return cached;
     const manifest = join(folder, "package.json");
-    if (!existsSync(manifest)) continue;
-    const pkg = JSON.parse(readFileSync(manifest, "utf8")) as {
-      name?: string;
-      scriptc?: { source?: boolean };
-    };
-    return pkg.scriptc?.source === true && pkg.name !== "@appfoundation/tscore"
-      ? relative(root, folder)
-      : null;
-  }
-  return null;
+    const pkg = existsSync(manifest)
+      ? (JSON.parse(readFileSync(manifest, "utf8")) as { name?: string; scriptc?: { source?: boolean } })
+      : undefined;
+    const found = !pkg
+      ? packageOf(dirname(folder))
+      : pkg.scriptc?.source === true && pkg.name !== "@shipmentsh/tscore"
+        ? relative(root, folder)
+        : null;
+    known.set(folder, found);
+    return found;
+  };
+  return (file) => packageOf(dirname(file));
 }
 
 /** A source package's manifest, and its own dependencies linked where its staged files find them, as for its type imports. */

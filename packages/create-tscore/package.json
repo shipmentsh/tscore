@@ -2,13 +2,22 @@
   "name": "create-tscore",
   "version": "0.1.0",
   "description": "Makes an app on one TypeScript core, with native UI on each platform",
+  "keywords": [
+    "create",
+    "jetpack-compose",
+    "native",
+    "scaffold",
+    "swiftui",
+    "tscore",
+    "typescript"
+  ],
   "homepage": "https://tscore.dev",
-  "bugs": "https://github.com/app-foundation/tscore/issues",
+  "bugs": "https://github.com/shipmentsh/tscore/issues",
   "license": "MIT",
-  "author": "Appfoundation",
+  "author": "Shipment",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/app-foundation/tscore.git",
+    "url": "git+https://github.com/shipmentsh/tscore.git",
     "directory": "packages/create-tscore"
   },
   "bin": {
@@ -16,11 +25,11 @@
   },
   "files": [
     "dist",
+    "THIRD_PARTY_NOTICES.md",
     "starters/basic/AGENTS.md",
     "starters/basic/package.json",
     "starters/basic/tsconfig.json",
     "starters/basic/vite.config.ts",
-    "starters/basic/server.ts",
     "starters/basic/core",
     "starters/basic/apple/Hello",
     "starters/basic/apple/Hello.xcodeproj/project.pbxproj",
@@ -35,7 +44,12 @@
     "starters/basic/windows/Hello/Hello.csproj",
     "starters/basic/linux/Cargo.toml",
     "starters/basic/linux/build.rs",
-    "starters/basic/linux/src"
+    "starters/basic/linux/src",
+    "starters/basic/web/AGENTS.md",
+    "starters/basic/web/package.json",
+    "starters/basic/web/tsconfig.json",
+    "starters/basic/web/vite.config.ts",
+    "starters/basic/web/app"
   ],
   "type": "module",
   "scripts": {
@@ -43,8 +57,8 @@
     "build": "vp pack",
     "check": "vp check",
     "format": "vp check --fix",
-    "prepack": "vp pack && rm -rf starters && mkdir starters && cp -R ../../starters/basic starters/",
-    "postpack": "rm -rf starters"
+    "prepack": "vp pack && node notices.ts && rm -rf starters && mkdir starters && cp -R ../../starters/basic starters/",
+    "postpack": "rm -rf starters THIRD_PARTY_NOTICES.md"
   },
   "devDependencies": {
     "@clack/prompts": "1.9.0",

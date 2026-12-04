@@ -3,8 +3,15 @@ import { CoreError, failure } from "./errors.ts";
 import { post } from "./send.ts";
 import { calls, models, tasks, type Served } from "./serve.ts";
 
+let control: string | null = null;
+
+export function controlWith(token: string): void {
+  control = token;
+}
+
 /** Answers a call from the host: tscore's own, or one the core serves, run in its mode. */
 export function call(id: number, name: string, modelID: number, args: string): Promise<void> {
+  if (name === "tscore.control") return controlled(id, args);
   if (name === "tscore.state") return reply(id, async () => stateDump(args), null);
   if (name === "tscore.background") return reply(id, () => runBackground(args), null);
   const target = modelID === 0 ? calls.get(name) : models.get(modelID)?.served.get(name);
@@ -19,6 +26,32 @@ export function call(id: number, name: string, modelID: number, args: string): P
     );
   }
   return reply(id, () => perform(target, args), target);
+}
+
+/** tscore state and tscore call, as a debug build's control port or tscore dev passes them on: the line they sent,
+ * which runs only with the token tscore wrote for this project. */
+function controlled(id: number, args: string): Promise<void> {
+  const line = (JSON.parse(args) as string[])[0] ?? "{}";
+  const asked = JSON.parse(line) as {
+    call?: string;
+    args?: string;
+    model?: number;
+    token?: string;
+  };
+  if (control === null || asked.token !== control) {
+    const why =
+      control === null
+        ? "Only a debug build answers tscore state and tscore call"
+        : "The token doesn't match .tscore/control-token: build the app again";
+    return reply(
+      id,
+      async () => {
+        throw new CoreError("refused", why);
+      },
+      null,
+    );
+  }
+  return call(id, asked.call ?? "", asked.model ?? 0, asked.args ?? "[]");
 }
 
 function notServed(name: string, modelID: number): string {

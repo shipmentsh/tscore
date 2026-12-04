@@ -1,7 +1,7 @@
 import type { Model, TypeRef } from "../../surface/types.ts";
 import { type Holder, valueType } from "../language.ts";
 import { accessors, action, borrowed, type Copies, receiver, stream } from "./members.ts";
-import { bare, comment, kebab, typeName } from "./names.ts";
+import { bare, comment, kebab, snake, typeName } from "./names.ts";
 
 /** The core or a screen model, as its GObject class gets it. */
 type RustObject = Holder & { className: string; docs: string; model: Model | null };
@@ -48,13 +48,13 @@ function imp(object: RustObject, copies: Copies): string {
     "        pub engine: std::cell::OnceCell<tscore::Engine>,",
     ...(object.model ? ["        pub model: std::cell::Cell<i64>,"] : []),
     ...values.flatMap((value) => [
-      `        pub ${bare(value.name)}: std::cell::RefCell<${typeName(valueType(value.type))}>,`,
+      `        pub ${snake(value.name)}: std::cell::RefCell<${typeName(valueType(value.type))}>,`,
       ...(value.role === "input"
         ? [`        pub ${bare(value.name)}_sync: tscore::InputSync,`]
         : []),
     ]),
     ...object.events.map(
-      (value) => `        pub ${bare(value.name)}: tscore::CoreEvents<${typeName(value.type)}>,`,
+      (value) => `        pub ${snake(value.name)}: tscore::CoreEvents<${typeName(value.type)}>,`,
     ),
     ...object.functions.map((fn) => `        pub ${bare(fn.name)}_status: tscore::ActionStatus,`),
   ];
@@ -64,7 +64,7 @@ function imp(object: RustObject, copies: Copies): string {
   );
   const reads = values.map(
     (value) =>
-      `                "${kebab(value.name)}" => ${paramSpec(value.type, "", false) ? `self.${bare(value.name)}.borrow().to_value()` : `glib::BoxedAnyObject::new(${borrowed(value, "self", copies)}).to_value()`},`,
+      `                "${kebab(value.name)}" => ${paramSpec(value.type, "", false) ? `self.${snake(value.name)}.borrow().to_value()` : `glib::BoxedAnyObject::new(${borrowed(value, "self", copies)}).to_value()`},`,
   );
   const writes = values
     .filter((value) => value.role === "input" && paramSpec(value.type, "", true))

@@ -1,20 +1,23 @@
+import { fromBase64, toBase64 } from "../bytes.ts";
 import { ask } from "../host/requests.ts";
 import { copyOf, Headers, type HeadersInit } from "./headers.ts";
 
-export type RequestInit = { method?: string; headers?: HeadersInit; body?: string | null };
+export type BodyInit = string | Uint8Array;
+export type RequestInit = { method?: string; headers?: HeadersInit; body?: BodyInit | null };
 
 export class Request {
   url: string;
   method: string;
   headers: Headers;
-  body: string | null;
+  body: string | Uint8Array | null;
 
   constructor(input: string | URL | Request, init?: RequestInit) {
     const base = typeof input === "string" || input instanceof URL ? null : input;
     this.url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     this.method = (init?.method ?? base?.method ?? "GET").toUpperCase();
     this.headers = init?.headers !== undefined ? new Headers(init.headers) : copyOf(base?.headers);
-    this.body = init?.body ?? base?.body ?? null;
+    const body = init?.body ?? base?.body ?? null;
+    this.body = body;
   }
 }
 
@@ -26,10 +29,10 @@ export class Response {
   headers: Headers;
   url: string = "";
   bodyUsed: boolean = false;
-  private body: string;
+  private body: string | Uint8Array<ArrayBuffer>;
 
-  constructor(body?: string | null, init?: ResponseInit) {
-    this.body = body ?? "";
+  constructor(body?: BodyInit | null, init?: ResponseInit) {
+    this.body = body instanceof Uint8Array ? new Uint8Array(body) : (body ?? "");
     this.status = init?.status ?? 200;
     this.statusText = init?.statusText ?? "";
     this.headers = new Headers(init?.headers);
@@ -40,6 +43,20 @@ export class Response {
   }
 
   async text(): Promise<string> {
+    const body = this.read();
+    return typeof body === "string" ? body : new TextDecoder().decode(body);
+  }
+
+  async bytes(): Promise<Uint8Array<ArrayBuffer>> {
+    const body = this.read();
+    return typeof body === "string" ? new TextEncoder().encode(body) : body;
+  }
+
+  async arrayBuffer(): Promise<ArrayBuffer> {
+    return (await this.bytes()).buffer;
+  }
+
+  private read(): string | Uint8Array<ArrayBuffer> {
     if (this.bodyUsed) throw new TypeError("Body has already been read");
     this.bodyUsed = true;
     return this.body;
@@ -63,7 +80,9 @@ type Fetched = {
   statusText: string;
   url: string;
   headers: [string, string][];
-  body: string;
+  /** The body as text, or as base64 in bytes when it isn't UTF-8. */
+  body?: string;
+  bytes?: string;
 };
 
 export async function fetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
@@ -73,10 +92,13 @@ export async function fetch(input: string | URL | Request, init?: RequestInit): 
     url: request.url,
     method: request.method,
     headers: request.headers.entries(),
-    body: request.body,
+    ...(request.body instanceof Uint8Array
+      ? { bytes: toBase64(request.body) }
+      : { body: request.body }),
   };
   const fetched = JSON.parse(await ask(JSON.stringify(message))) as Fetched;
-  const response = new Response(fetched.body, {
+  const body = fetched.bytes === undefined ? (fetched.body ?? "") : fromBase64(fetched.bytes);
+  const response = new Response(body, {
     status: fetched.status,
     statusText: fetched.statusText,
   });

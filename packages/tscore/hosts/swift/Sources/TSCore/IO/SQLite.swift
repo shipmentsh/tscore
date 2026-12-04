@@ -11,7 +11,9 @@ extension IO {
       case "sqlite.open":
         let path = message.path ?? ""
         guard grants.allows("sqlite.open", path) else { return refuse(id, "refused", grants.missing("sqlite.open", path)) }
-        answer(id, String(try open(appFile(path))))
+        let file = try appFile(path)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        answer(id, String(try open(file)))
       case "sqlite.exec":
         let db = try database(message)
         guard sqlite3_exec(db, message.sql ?? "", nil, nil, nil) == SQLITE_OK else { throw SQLiteError(db) }
@@ -28,6 +30,8 @@ extension IO {
         sqlite3_close(db)
         answer(id, "null")
       }
+    } catch let refusal as Refusal {
+      refuse(id, refusal.code, refusal.message)
     } catch {
       refuse(id, "error", String(describing: error))
     }
@@ -72,6 +76,9 @@ extension IO {
       case .integer(let number): sqlite3_bind_int64(statement, at, number)
       case .real(let number): sqlite3_bind_double(statement, at, number)
       case .text(let text): sqlite3_bind_text(statement, at, text, -1, transient)
+      // An empty blob's pointer is nil, which SQLite would bind as NULL.
+      case .bytes(let data) where data.isEmpty: sqlite3_bind_zeroblob(statement, at, 0)
+      case .bytes(let data): data.withUnsafeBytes { _ = sqlite3_bind_blob(statement, at, $0.baseAddress, Int32($0.count), transient) }
       }
     }
   }
@@ -84,31 +91,33 @@ extension IO {
       case SQLITE_INTEGER: row[name] = .integer(sqlite3_column_int64(statement, column))
       case SQLITE_FLOAT: row[name] = .real(sqlite3_column_double(statement, column))
       case SQLITE_NULL: row[name] = .null
+      case SQLITE_BLOB:
+        let bytes = sqlite3_column_blob(statement, column)
+        row[name] = .bytes(bytes.map { Data(bytes: $0, count: Int(sqlite3_column_bytes(statement, column))) } ?? Data())
       default: row[name] = .text(String(cString: sqlite3_column_text(statement, column)))
       }
     }
     return row
   }
-
-  private func appFile(_ path: String) throws -> URL {
-    guard path.hasPrefix("app:/") else { throw SQLiteError(message: "\(path) must start with app:/") }
-    let relative = String(path.dropFirst(5))
-    guard !relative.split(separator: "/").contains("..") else { throw SQLiteError(message: "\(path) can't leave the app's storage") }
-    let file = engine.folder.appending(path: relative)
-    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-    return file
-  }
 }
 
+/// A parameter or a cell: a blob travels as {"bytes": base64}.
 enum SQLValue: Codable, Sendable {
-  case null, integer(Int64), real(Double), text(String)
+  case null, integer(Int64), real(Double), text(String), bytes(Data)
+
+  private struct Blob: Codable { let bytes: String }
 
   init(from decoder: any Decoder) throws {
     let container = try decoder.singleValueContainer()
     if container.decodeNil() { self = .null }
     else if let number = try? container.decode(Int64.self) { self = .integer(number) }
     else if let number = try? container.decode(Double.self) { self = .real(number) }
-    else { self = .text(try container.decode(String.self)) }
+    else if let flag = try? container.decode(Bool.self) { self = .integer(flag ? 1 : 0) }
+    else if let text = try? container.decode(String.self) { self = .text(text) }
+    else {
+      guard let data = Data(base64Encoded: try container.decode(Blob.self).bytes) else { throw DecodingError.dataCorruptedError(in: container, debugDescription: "A blob's bytes aren't base64") }
+      self = .bytes(data)
+    }
   }
 
   func encode(to encoder: any Encoder) throws {
@@ -118,6 +127,7 @@ enum SQLValue: Codable, Sendable {
     case .integer(let number): try container.encode(number)
     case .real(let number): try container.encode(number)
     case .text(let text): try container.encode(text)
+    case .bytes(let data): try container.encode(Blob(bytes: data.base64EncodedString()))
     }
   }
 }

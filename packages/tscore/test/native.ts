@@ -13,6 +13,7 @@ import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { adb as findAdb } from "../cli/android/adb.ts";
 import { loadProject } from "../cli/build/project.ts";
 import { devPort, runningDev } from "../cli/dev/reach.ts";
 import { dllFile } from "../cli/generate/turns.ts";
@@ -88,7 +89,10 @@ async function checkControl(check: string[], flags: string[], env: NodeJS.Proces
     if (env.TSCORE_CABLE) await checkLocalhost();
   } finally {
     // The whole group: dbus-run-session leaves its app and its daemon, which holds the pipe.
-    if (app?.pid && app.exitCode === null) process.kill(-app.pid);
+    if (app?.pid && app.exitCode === null) {
+      if (process.platform === "win32") spawn("taskkill", ["/T", "/F", "/PID", String(app.pid)]);
+      else process.kill(-app.pid);
+    }
     app?.stdout.destroy();
   }
 }
@@ -147,7 +151,14 @@ async function startDev() {
 const [platform = "apple", ...options] = process.argv.slice(2);
 if (platform === "linux" && process.platform !== "linux")
   process.exit(await inLinux(["packages/tscore/test/native.ts", ...process.argv.slice(2)]));
-const storage = mkdtempSync(join(tmpdir(), "tscore-kitchen-"));
+const folders: string[] = [];
+/** A new empty folder for a check's storage, removed at the end. */
+const fresh = () => {
+  const folder = mkdtempSync(join(tmpdir(), "tscore-kitchen-"));
+  folders.push(folder);
+  return folder;
+};
+const storage = fresh();
 const cablePort = 47814;
 const usbmuxd =
   platform === "apple"
@@ -172,16 +183,11 @@ try {
     if (!again.includes("kept at start: 2"))
       throw new Error(`the kept notes weren't read on the next start:\n${again}`);
     console.log("ok: kept values are read at the next start");
-    await checkControl(
-      ["apple/.build/debug/Check", mkdtempSync(join(tmpdir(), "tscore-kitchen-")), "linger"],
-      [],
-    );
+    await checkControl(["apple/.build/debug/Check", fresh(), "linger"], []);
     if (devProcess) {
-      await checkControl(
-        ["apple/.build/debug/Check", mkdtempSync(join(tmpdir(), "tscore-kitchen-")), "linger"],
-        [],
-        { TSCORE_CABLE: String(cablePort) },
-      );
+      await checkControl(["apple/.build/debug/Check", fresh(), "linger"], [], {
+        TSCORE_CABLE: String(cablePort),
+      });
       if (usbmuxd!.connections() < 3) fail("the app didn't connect over the cable");
     }
   } else if (platform === "linux") {
@@ -192,13 +198,7 @@ try {
       throw new Error("the kept notes weren't read on the next start");
     console.log("ok: kept values are read at the next start");
     await checkControl(
-      [
-        "dbus-run-session",
-        "--",
-        "linux/target/debug/kitchen-check",
-        mkdtempSync(join(tmpdir(), "tscore-kitchen-")),
-        "linger",
-      ],
+      ["dbus-run-session", "--", "linux/target/debug/kitchen-check", fresh(), "linger"],
       [],
     );
   } else if (platform === "csharp") {
@@ -229,21 +229,17 @@ try {
     if (!(await run([...check, "again"])).includes("kept at start: 2"))
       throw new Error("the kept notes weren't read on the next start");
     console.log("ok: kept values are read at the next start");
-    await checkControl(
-      [
-        dotnet,
-        "csharp/bin/Debug/net10.0/Check.dll",
-        mkdtempSync(join(tmpdir(), "tscore-kitchen-")),
-        "linger",
-      ],
-      [],
-    );
+    await checkControl([dotnet, "csharp/bin/Debug/net10.0/Check.dll", fresh(), "linger"], []);
   } else if (platform === "android") {
-    const sdk = process.env.ANDROID_HOME ?? join(process.env.HOME!, "Library/Android/sdk");
-    const adb = join(sdk, "platform-tools", "adb");
+    const adb = findAdb();
     // As tscore dev builds it, with --dev.
     const swap = devProcess ? ["-Ptscore.swap=true"] : [];
-    await run(["./gradlew", "-q", ...swap, "assembleDebug"], join(kitchen, "android"));
+    const gradlew = join(
+      kitchen,
+      "android",
+      process.platform === "win32" ? "gradlew.bat" : "gradlew",
+    );
+    await run([gradlew, "-q", ...swap, "assembleDebug"], join(kitchen, "android"));
     await run([adb, "install", "-r", "android/app/build/outputs/apk/debug/app-debug.apk"]);
     const log = async (extra: string[]) => {
       await run([adb, "logcat", "-c"]);
@@ -280,5 +276,5 @@ try {
 } finally {
   devProcess?.kill();
   usbmuxd?.close();
-  rmSync(storage, { recursive: true, force: true });
+  for (const folder of folders) rmSync(folder, { recursive: true, force: true });
 }

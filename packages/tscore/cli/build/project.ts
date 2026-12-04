@@ -83,9 +83,11 @@ function compilerOptions(root: string): ts.CompilerOptions {
   }
   const options = optionsOf(config);
   // Symlinks kept, so a workspace package's files stay under node_modules, where the stage puts them too. A package's
-  // "scriptc" export is the one scriptc compiles, so it's the one checked and staged.
+  // "scriptc" export is the one scriptc compiles, so it's the one checked and staged. Optional fields are read from
+  // their `| undefined`, and scriptc checks with strict null checks too.
   return {
     ...options,
+    strictNullChecks: true,
     noEmit: true,
     skipLibCheck: true,
     types: [],

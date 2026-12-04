@@ -52,7 +52,7 @@ async function bundleId(app: string): Promise<string> {
   return (await tool(["plutil", "-extract", "CFBundleIdentifier", "raw", "-o", "-", plist])).trim();
 }
 
-/** Ends the Mac app if it runs, asking first. */
+/** Ends the Mac app if it runs: SIGTERM first, then SIGKILL if it hasn't ended within 2 s. */
 async function quit(app: string) {
   const running = `${app}/Contents/MacOS/`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   for (const signal of ["-TERM", "-KILL"]) {

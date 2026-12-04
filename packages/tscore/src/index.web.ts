@@ -1,6 +1,7 @@
 // tscore outside a compiled core: in Node for tests and tscore dev --core, and in the browser. native() returns the
 // implementation the app provided, or else sends each call to the host, as a compiled core does.
-import { nativeCall, nativeNotice, nativeStream } from "./index.ts";
+import { startWebHost } from "./browser/host.ts";
+import { nativeCall, nativeNotice, nativeStream, type State } from "./index.ts";
 
 export * from "./index.ts";
 
@@ -15,8 +16,11 @@ export function provide<T extends object>(name: string, implementation: T): void
 }
 
 export function native<T>(name: string): T {
+  // then and toJSON stay undefined, so awaiting or printing the interface doesn't call the app.
   const get = (_: object, method: string | symbol) =>
-    typeof method === "string" ? (...args: unknown[]) => forward(name, method, args) : undefined;
+    typeof method === "string" && method !== "then" && method !== "toJSON"
+      ? (...args: unknown[]) => forward(name, method, args)
+      : undefined;
   return new Proxy({}, { get }) as T;
 }
 
@@ -40,3 +44,22 @@ function forward(name: string, method: string, args: unknown[]): unknown {
 export function describeNative(name: string, methods: Record<string, Kind>): void {
   kinds.set(name, methods);
 }
+
+/**
+ * @internal tscore's Vite plugin calls this for each kept state of a core on a page: the value the page kept last is
+ * back before the first render, and each change is kept in localStorage. Server rendering keeps nothing.
+ */
+export function keptOnWeb(name: string, value: State<unknown>): void {
+  if (typeof document === "undefined") return;
+  const key = `tscore.kept.${name}`;
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved !== null) value.set(JSON.parse(saved));
+    value.subscribe(() => localStorage.setItem(key, JSON.stringify(value.get())));
+  } catch (error) {
+    console.warn(`tscore: ${name} isn't kept on this page: ${String(error)}`);
+  }
+}
+
+// A compiled core, and tscore dev in Node, bring their own host.
+if (typeof globalThis.send !== "function") startWebHost();

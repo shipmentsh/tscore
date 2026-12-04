@@ -27,7 +27,7 @@ impl Engine {
     }
 
     async fn keep_secret(&self, op: &str, name: &str, value: &str) -> oo7::Result<String> {
-        let service = format!("tscore.{}", self.shared.name);
+        let service = format!("{}/tscore/{}", super::handlers::app_id(), self.shared.name);
         let attributes = HashMap::from([("service", service.as_str()), ("account", name)]);
         let keyring = keyring().await?;
         keyring.unlock().await?;

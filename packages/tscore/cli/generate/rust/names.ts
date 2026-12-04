@@ -3,29 +3,37 @@ import type { Param, TypeRef } from "../../surface/types.ts";
 export { lineComment as comment } from "../language.ts";
 
 const keywords = new Set(
-  `as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut
-  pub ref return static struct trait true type unsafe use where while yield box gen try`.split(
-    /\s+/,
-  ),
+  `abstract as async await become box break const continue do dyn else enum extern false final fn for gen if impl in
+  let loop macro match mod move mut override priv pub ref return static struct trait true try type typeof unsafe
+  unsized use virtual where while yield`.split(/\s+/),
 );
 
-/** A name in snake case, as a raw identifier when it's a keyword. */
-export function snake(name: string): string {
-  const text = name
+/** Names that can't be raw identifiers either. */
+const unraw = new Set(["crate", "self", "super"]);
+
+const snakeText = (name: string) =>
+  name
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
     .replace(/[^A-Za-z0-9]+/g, "_")
     .toLowerCase();
+
+/** A name in snake case: a keyword as a raw identifier, and crate, self and super with _ after them. */
+export function snake(name: string): string {
+  const text = snakeText(name);
+  if (unraw.has(text)) return `${text}_`;
   return keywords.has(text) ? `r#${text}` : text;
 }
 
-/** Snake case without r#, for names that only go inside others. */
-export const bare = (name: string) => snake(name).replace(/^r#/, "");
+/** Snake case as it is, for names that only go inside others. */
+export const bare = snakeText;
 
 /** A GObject property's name. */
 export const kebab = (name: string) => bare(name).replaceAll("_", "-");
 
 export function param(p: Param): string {
-  return `, ${snake(p.name)}: ${p.optional ? `Option<${argument(p.type)}>` : argument(p.type)}`;
+  // An optional parameter's type is optional already: it borrows inside the Option.
+  const type = p.type.kind === "optional" ? `Option<${argument(p.type.of)}>` : argument(p.type);
+  return `, ${snake(p.name)}: ${type}`;
 }
 
 /** The arguments of a call as the JSON array the core reads: serde writes a tuple as one. */

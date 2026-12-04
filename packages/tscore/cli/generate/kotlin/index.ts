@@ -30,13 +30,13 @@ export function kotlinFile(surface: Surface, options: Options): string {
 package ${options.namespace}
 
 import android.content.Context
-import app.foundation.tscore.CoreAction
-import app.foundation.tscore.CoreError
-import app.foundation.tscore.CoreInput
-import app.foundation.tscore.CoreLibrary
-import app.foundation.tscore.Engine
-import app.foundation.tscore.Handlers
-import app.foundation.tscore.NativeResult
+import sh.shipment.tscore.CoreAction
+import sh.shipment.tscore.CoreError
+import sh.shipment.tscore.CoreInput
+import sh.shipment.tscore.CoreLibrary
+import sh.shipment.tscore.Engine
+import sh.shipment.tscore.Handlers
+import sh.shipment.tscore.NativeResult
 import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -49,7 +49,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.serializer
 
-${[...surface.types.map(namedType), ...surface.natives.map(nativeInterface)].join("\n\n")}
+${[...surface.types.map((type) => namedType(type, options.namespace)), ...surface.natives.map(nativeInterface)].join("\n\n")}
 
 class ${className} private constructor(private val engine: Engine) {
 ${members.join("\n\n")}

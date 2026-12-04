@@ -80,11 +80,23 @@ export const system = {
   active: new State<boolean>(true),
   /** False when the device has no network. Requests may still fail while it's true. */
   online: new State<boolean>(true),
+  /** ios, macos, android, windows, linux, web, or node in tests. */
+  platform: new State<string>(""),
+  /** The app's version, as its store shows it. */
+  appVersion: new State<string>(""),
+  /** The person's language and region, as a BCP 47 tag such as en-US. */
+  locale: new State<string>(""),
+  /** The device's time zone, as an IANA name such as Europe/Paris. */
+  timeZone: new State<string>(""),
 };
 
-serveSystem((active, online) => {
-  if (active !== null) system.active.set(active);
-  if (online !== null) system.online.set(online);
+serveSystem((news) => {
+  if (news.active !== undefined) system.active.set(news.active);
+  if (news.online !== undefined) system.online.set(news.online);
+  if (news.platform !== undefined) system.platform.set(news.platform);
+  if (news.appVersion !== undefined) system.appVersion.set(news.appVersion);
+  if (news.locale !== undefined) system.locale.set(news.locale);
+  if (news.timeZone !== undefined) system.timeZone.set(news.timeZone);
 });
 
 /** Work the app runs in the background (BGTaskScheduler, WorkManager) through runBackground(name, within). */

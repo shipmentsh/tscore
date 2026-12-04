@@ -25,8 +25,7 @@ extension Engine {
         core = DevCore(app, log: log)
       }
       let running = core!
-      suspend()
-      resume(running.library)
+      replace(with: running.library)
       let generation = lock.withLock { self.generation }
       running.read { lines in
         lock.withLock {
@@ -35,7 +34,7 @@ extension Engine {
           lock.signal()
         }
       }
-      suspend()
+      replace(with: nil)
       core = DevCore(app, log: log)
       if core == nil { log.notice("tscore dev stopped: waiting for it") }
     }

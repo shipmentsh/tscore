@@ -23,14 +23,12 @@ extension Engine {
     deliver()
     if lock.withLock({ standIn }) { return park(generation) }
     log.info("ready in \(milliseconds(started.duration(to: .now)), privacy: .public) ms")
-    while let batch = next(generation) {
-      for item in batch {
-        switch item {
-        case .toCore(let message, let budget, _, _): turn(message, budget, library)
-        case .fromCore(let lines):
-          lines.forEach(handle)
-          deliver()
-        }
+    while let item = next(generation) {
+      switch item {
+      case .toCore(let message, let budget, _, _): turn(message, budget, library)
+      case .fromCore(let lines):
+        lines.forEach(handle)
+        deliver()
       }
     }
     stopped?.signal()
@@ -51,13 +49,13 @@ extension Engine {
     }, context)
   }
 
-  /// Waits for what the core handles next, and gives nothing once another core takes its place.
-  private func next(_ generation: Int) -> [Inbound]? {
+  /// Waits for what the core handles next, and gives nothing once another core takes its place. One at a time, so what
+  /// a reload finds in the inbox is everything this core hasn't started.
+  private func next(_ generation: Int) -> Inbound? {
     lock.withLock {
       while inbox.isEmpty && self.generation == generation { lock.wait() }
       guard self.generation == generation else { return nil }
-      defer { inbox = [] }
-      return inbox
+      return inbox.removeFirst()
     }
   }
 

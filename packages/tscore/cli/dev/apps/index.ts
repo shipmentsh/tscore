@@ -1,6 +1,7 @@
 // tscore dev's apps: builds one with Xcode or Gradle, opens it on the simulator, the Mac or an Android device, and on a
 // save of its source swaps what changed, or builds and opens it again.
 import type { Project } from "../../build/project.ts";
+import { messageOf } from "../../errors.ts";
 import type { App } from "../cores/messages.ts";
 import { swapAndroid } from "./android/swap.ts";
 import { swapApple } from "./apple/swap.ts";
@@ -75,7 +76,7 @@ async function work(context: Context, open: Open) {
       open.behind = false;
     } catch (error) {
       // The app that's open is still the one built before, so a later save may swap into it.
-      console.error(error instanceof Error ? error.message : String(error));
+      console.error(messageOf(error));
     }
   }
   open.busy = false;

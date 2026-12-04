@@ -1,0 +1,840 @@
+Our Windows ARM64 target (vercel-labs/scriptc#4859, open), which 0.5.0 lacks: windows-arm64-msvc cross-compiles from x64
+Windows as windows-x64-msvc does, with the LLVM helper allowing aarch64-pc-windows-msvc and a
+runtime-win32-arm64-msvc pack built with Zig, without Node islands. The published helper refuses that triple, so setup
+builds the helper from LLVM when it builds the ARM64 pack. Drop this patch, and that helper build, on a scriptc release
+that has #4859.
+
+diff --git a/docs/content/docs/platforms.mdx b/docs/content/docs/platforms.mdx
+index 5be63b77cd..ea6cbb2de6 100644
+--- a/docs/content/docs/platforms.mdx
++++ b/docs/content/docs/platforms.mdx
+@@ -16,7 +16,7 @@ The compiler runs on:
+ 
+ It can build:
+ 
+-- Executables for macOS (arm64, x64; macOS 14.0 minimum), Linux (arm64, x64; glibc or musl), and Windows (x64).
++- Executables for macOS (arm64, x64; macOS 14.0 minimum), Linux (arm64, x64; glibc or musl), and Windows (x64, and arm64 as a cross-compile target).
+ - WebAssembly modules for WASI Preview 1.
+ - Static libraries for iOS and Android apps, in [library mode](#ios-and-android-arm64-library-mode).
+ 
+@@ -46,12 +46,13 @@ $ SCRIPTC_TARGET=aarch64-linux-gnu.2.36 scriptc build fib.ts -o fib-linux >/dev/
+ | `x86_64-linux-musl` | `@scriptc/runtime-linux-x64-musl` |
+ | `aarch64-linux-musl` | `@scriptc/runtime-linux-arm64-musl` |
+ | `x86_64-windows-gnu` | `@scriptc/runtime-win32-x64-msvc` |
++| `aarch64-windows-gnu` | `@scriptc/runtime-win32-arm64-msvc` |
+ | `wasm32-wasi` | `@scriptc/runtime-wasm32-wasi` |
+ | `aarch64-apple-ios` (library mode) | `@scriptc/runtime-ios-arm64` |
+ | `aarch64-apple-ios-simulator` (library mode) | `@scriptc/runtime-ios-simulator-arm64` |
+ | `aarch64-linux-android` (library mode) | `@scriptc/runtime-android-arm64` |
+ 
+-Windows is the target whose pack name differs most from its triple: `x86_64-windows-gnu` builds against `@scriptc/runtime-win32-x64-msvc`, the pack named for the `win32-x64` process it runs in. The mobile targets produce library-mode archives only.
++Windows is the target whose pack name differs most from its triple: `x86_64-windows-gnu` builds against `@scriptc/runtime-win32-x64-msvc`, the pack named for the `win32-x64` process it runs in, and `aarch64-windows-gnu` against `@scriptc/runtime-win32-arm64-msvc`. The mobile targets produce library-mode archives only.
+ 
+ You can also point `SCRIPTC_RUNTIME_PACK` at a runtime pack directory, which is useful with the standalone compiler archives. Adding a pack doesn't require reinstalling the compiler.
+ 
+@@ -87,6 +88,19 @@ Windows executables support `child_process`, `net`, `http`, `https`, `tls`, `htt
+ 
+ Executables open a console window by default. For an application that shows its own window, build with `--windows-subsystem=gui` so Windows doesn't open an extra console.
+ 
++### Windows (arm64)
++
++Windows on arm64 is a cross-compile target: build from any supported host with zig and the `@scriptc/runtime-win32-arm64-msvc` runtime pack.
++
++```console
++$ npm install --save-dev @scriptc/runtime-win32-arm64-msvc@0.5.0
++$ SCRIPTC_TARGET=aarch64-windows-gnu scriptc build fib.ts -o fib.exe
++$ file fib.exe
++fib.exe: PE32+ executable (console) Aarch64, for MS Windows
++```
++
++These executables use the same Windows implementations as x86_64, but scriptc's tests don't run them on arm64 Windows yet. Calling into Node.js with `@scriptc/node` isn't available for this target and fails the build with `SC3002`.
++
+ <span id="webassembly-wasi-preview-1" />
+ 
+ ### WebAssembly (WASI)
+@@ -139,7 +153,7 @@ The library profile declares the exported functions, the host callbacks the libr
+ 
+ ## Runtime pack capabilities
+ 
+-Runtime packs differ in the native code they carry, and a program that needs a capability its pack omits fails the build with `SC3002`. The one difference in the supported targets is `Intl`.
++Runtime packs differ in the native code they carry, and a program that needs a capability its pack omits fails the build with `SC3002`. The differences in the supported targets are `Intl` and, for `aarch64-windows-gnu`, calls into Node.js.
+ 
+ `Intl` is implemented over ICU, which is C++: each pack would have to build the ICU archive with Zig's C++ driver for its own platform, and only the `linux-x64-gnu` pack does. The `intl.` fast paths that need no ICU — `NumberFormat` for `en-US` without options and the grapheme segmenter that string width and length use — work in every pack. Everything else under `Intl` is ICU-backed.
+ 
+@@ -152,12 +166,15 @@ Runtime packs differ in the native code they carry, and a program that needs a c
+ | `arm64-apple-macosx14.0.0` | `@scriptc/runtime-darwin-arm64` | No |
+ | `x86_64-apple-macosx14.0.0` | `@scriptc/runtime-darwin-x64` | No |
+ | `x86_64-windows-gnu` | `@scriptc/runtime-win32-x64-msvc` | No |
++| `aarch64-windows-gnu` | `@scriptc/runtime-win32-arm64-msvc` | No |
+ | `wasm32-wasi` | `@scriptc/runtime-wasm32-wasi` | No |
+ | `aarch64-apple-ios`, `aarch64-apple-ios-simulator` | `@scriptc/runtime-ios-arm64`, `@scriptc/runtime-ios-simulator-arm64` | No (library mode) |
+ | `aarch64-linux-android` | `@scriptc/runtime-android-arm64` | No (library mode) |
+ 
+ A program for any other target that reaches ICU-backed `Intl` — directly, or through a dependency's own import graph — fails with an `SC3002` that names the target and says that only the `linux-x64-gnu` pack provides `Intl`. The error points at the import whose path reached the call, which is not necessarily where the call itself sits; `scriptc coverage` lists the `Intl` members the program reaches when you need to find it. Removing the `Intl` use from the program's graph (or the dependency that reaches it) is the only way to build it for those targets today.
+ 
++The `@scriptc/runtime-win32-arm64-msvc` pack carries no Node islands: they switch to Node.js's stack with x86_64 code. A program that calls into Node.js with `@scriptc/node` fails to build for `aarch64-windows-gnu` with an `SC3002` that names the target; build it for `x86_64-windows-gnu` instead.
++
+ ## Summary
+ 
+ <table>
+@@ -184,6 +201,11 @@ A program for any other target that reaches ICU-backed `Intl` — directly, or t
+       <td>Build on Windows, or <code>SCRIPTC_TARGET=x86_64-windows-gnu</code></td>
+       <td>Servers, TLS, <code>fetch</code>, and <code>child_process</code>. Links with zig's Windows sysroot.</td>
+     </tr>
++    <tr>
++      <td>Windows arm64</td>
++      <td><code>SCRIPTC_TARGET=aarch64-windows-gnu</code> with zig</td>
++      <td>Cross-compile only. Same Windows support as x86_64, except calls into Node.js. Not yet tested on arm64 Windows.</td>
++    </tr>
+     <tr>
+       <td>iOS arm64 (device and simulator)</td>
+       <td><code>SCRIPTC_TARGET=aarch64-apple-ios</code> or <code>aarch64-apple-ios-simulator</code> on macOS</td>
+diff --git a/native/llvm-codegen/CMakeLists.txt b/native/llvm-codegen/CMakeLists.txt
+index 380ddcff34..5ee25fb9cc 100644
+--- a/native/llvm-codegen/CMakeLists.txt
++++ b/native/llvm-codegen/CMakeLists.txt
+@@ -9,7 +9,7 @@ set(SCRIPTC_DEFAULT_DATA_LAYOUT
+     CACHE STRING "Data layout for SCRIPTC_DEFAULT_TARGET")
+ set(SCRIPTC_TARGET_BACKENDS "AArch64;X86;WebAssembly" CACHE STRING
+     "Semicolon-separated LLVM target backends compiled into the helper")
+-set(SCRIPTC_ALLOWED_TARGETS "arm64-apple-macosx14.0.0,x86_64-apple-macosx14.0.0,x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu,x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,x86_64-pc-windows-msvc,wasm32-unknown-wasi,arm64-apple-ios15.0.0,arm64-apple-ios15.0.0-simulator,aarch64-unknown-linux-android26" CACHE STRING
++set(SCRIPTC_ALLOWED_TARGETS "arm64-apple-macosx14.0.0,x86_64-apple-macosx14.0.0,x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu,x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,x86_64-pc-windows-msvc,aarch64-pc-windows-msvc,wasm32-unknown-wasi,arm64-apple-ios15.0.0,arm64-apple-ios15.0.0-simulator,aarch64-unknown-linux-android26" CACHE STRING
+     "Comma-separated target triples accepted by this helper")
+ set(SCRIPTC_HELPER_ARCH "arm64" CACHE STRING
+     "macOS architecture of the helper executable")
+diff --git a/native/llvm-codegen/src/target.cpp b/native/llvm-codegen/src/target.cpp
+index 462c6af68c..0c083d4836 100644
+--- a/native/llvm-codegen/src/target.cpp
++++ b/native/llvm-codegen/src/target.cpp
+@@ -91,7 +91,8 @@ bool supportsTarget(StringRef TripleName) {
+ #if defined(SCRIPTC_ENABLE_AARCH64)
+   case Triple::aarch64:
+   case Triple::aarch64_be:
+-    return Triple.isOSBinFormatMachO() || Triple.isOSBinFormatELF();
++    return Triple.isOSBinFormatMachO() || Triple.isOSBinFormatELF() ||
++           Triple.isOSBinFormatCOFF();
+ #endif
+ #if defined(SCRIPTC_ENABLE_X86)
+   case Triple::x86_64:
+diff --git a/native/llvm-codegen/targets.mjs b/native/llvm-codegen/targets.mjs
+index e34bd0aa83..f6c1fe04f2 100644
+--- a/native/llvm-codegen/targets.mjs
++++ b/native/llvm-codegen/targets.mjs
+@@ -1,5 +1,5 @@
+ /** Every host helper provides the same set of program object ABIs. */
+ export const nativeTargetCmakeArgs = [
+   "-DSCRIPTC_TARGET_BACKENDS=AArch64;X86;WebAssembly",
+-  "-DSCRIPTC_ALLOWED_TARGETS=arm64-apple-macosx14.0.0,x86_64-apple-macosx14.0.0,x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu,x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,x86_64-pc-windows-msvc,wasm32-unknown-wasi,arm64-apple-ios15.0.0,arm64-apple-ios15.0.0-simulator,aarch64-unknown-linux-android26",
++  "-DSCRIPTC_ALLOWED_TARGETS=arm64-apple-macosx14.0.0,x86_64-apple-macosx14.0.0,x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu,x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,x86_64-pc-windows-msvc,aarch64-pc-windows-msvc,wasm32-unknown-wasi,arm64-apple-ios15.0.0,arm64-apple-ios15.0.0-simulator,aarch64-unknown-linux-android26",
+ ];
+diff --git a/packages/cli/test/native-output.test.ts b/packages/cli/test/native-output.test.ts
+index 81b0071777..35a90ef01b 100644
+--- a/packages/cli/test/native-output.test.ts
++++ b/packages/cli/test/native-output.test.ts
+@@ -1,5 +1,6 @@
+-import { execFile } from "node:child_process";
++import { execFile, execFileSync } from "node:child_process";
+ import { createHash } from "node:crypto";
++import { existsSync } from "node:fs";
+ import { createRequire } from "node:module";
+ import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+ import { release as osRelease, tmpdir } from "node:os";
+@@ -16,6 +17,19 @@ const supported =
+   process.platform === "darwin" &&
+   process.arch === "arm64" &&
+   Number.parseInt(osRelease().split(".", 1)[0] ?? "", 10) >= 24;
++// Windows on arm64 is a cross target only. Its runtime pack is built with
++// SCRIPTC_BUILD_CROSS=1, and the cross outputs are checked where it has been
++// and zig can link them.
++const windowsArm64 =
++  existsSync(join(repoRoot, "packages/runtime-win32-arm64-msvc/runtime-pack.json")) &&
++  (() => {
++    try {
++      execFileSync("zig", ["version"], { stdio: "ignore" });
++      return true;
++    } catch {
++      return false;
++    }
++  })();
+ const dirs: string[] = [];
+ 
+ afterEach(async () => {
+@@ -119,3 +133,31 @@ describe.runIf(supported)("macOS arm64 native outputs", () => {
+     await expect(readFile(output)).rejects.toMatchObject({ code: "ENOENT" });
+   });
+ });
++
++describe.runIf(windowsArm64)("Windows arm64 cross outputs", () => {
++  const IMAGE_FILE_MACHINE_ARM64 = 0xaa64;
++
++  test("objects and executables are ARM64 COFF", async () => {
++    const { dir, entry } = await fixture();
++    const env = {
++      ...process.env,
++      SCRIPTC_TARGET: "aarch64-windows-gnu",
++      SCRIPTC_CACHE_DIR: join(dir, "cache"),
++    };
++    const object = join(dir, "hello.obj");
++    await cli(["build", entry, "--emit=obj", "-o", object], env);
++    // A COFF object starts with its machine field.
++    expect((await readFile(object)).readUInt16LE(0)).toBe(IMAGE_FILE_MACHINE_ARM64);
++
++    const executable = join(dir, "hello.exe");
++    await cli(["build", entry, "-o", executable], env);
++    const image = await readFile(executable);
++    expect(image.toString("ascii", 0, 2)).toBe("MZ");
++    const pe = image.readUInt32LE(0x3c);
++    expect(image.toString("ascii", pe, pe + 4)).toBe("PE\0\0");
++    expect(image.readUInt16LE(pe + 4)).toBe(IMAGE_FILE_MACHINE_ARM64);
++    // PE32+, console subsystem.
++    expect(image.readUInt16LE(pe + 24)).toBe(0x20b);
++    expect(image.readUInt16LE(pe + 24 + 68)).toBe(3);
++  }, 300_000);
++});
+diff --git a/packages/compiler/package.json b/packages/compiler/package.json
+index 5cdcb000ef..75d1979e5c 100644
+--- a/packages/compiler/package.json
++++ b/packages/compiler/package.json
+@@ -62,6 +62,7 @@
+     "@scriptc/runtime-linux-x64-musl": "workspace:*",
+     "@scriptc/runtime-linux-arm64-musl": "workspace:*",
+     "@scriptc/runtime-win32-x64-msvc": "workspace:*",
++    "@scriptc/runtime-win32-arm64-msvc": "workspace:*",
+     "@scriptc/runtime-wasm32-wasi": "workspace:*",
+     "@scriptc/runtime-ios-arm64": "workspace:*",
+     "@scriptc/runtime-ios-simulator-arm64": "workspace:*",
+diff --git a/packages/compiler/src/backend/runtime-pack-core.ts b/packages/compiler/src/backend/runtime-pack-core.ts
+index 2c6e56555e..d01d1a571d 100644
+--- a/packages/compiler/src/backend/runtime-pack-core.ts
++++ b/packages/compiler/src/backend/runtime-pack-core.ts
+@@ -634,6 +634,25 @@ export function selectedRuntimeUnits(
+     .map((unit) => ({ source: unit.source, variant: selectVariant(unit, features) }));
+ }
+ 
++/** Why `flavor` of `manifest` cannot link a program that calls into
++ * Node.js, or null. Node islands enter Node's stack through a context switch
++ * written per architecture (scr_node_island.c), and a pack whose target has
++ * none (windows-arm64-msvc) leaves the island units out: say so instead of
++ * linking a program whose island calls would go undefined. Island builds
++ * ask this before they look for a libnode pack (executable/islands.ts), and
++ * selection asks it again for the flavor it links. */
++export function nodeIslandRefusal(
++  manifest: Pick<RuntimePackManifest, "target">,
++  flavor: { runtime_units: readonly { source: string }[] },
++): RuntimePackError | null {
++  if (flavor.runtime_units.some((unit) => unit.source === "scr_node_island.c")) return null;
++  return new RuntimePackError(
++    `the ${manifest.target.name} runtime pack has no Node island support: it ships no Node island objects, so a program that runs code in Node.js (@scriptc/node) cannot link for this target`,
++    "unsupported",
++    `Node islands switch to Node's stack with code written per architecture, and on Windows only x64 has it, so windows-x64-msvc is the only Windows pack that carries them. The @scriptc/node use may be reached through the import graph (possibly a dependency's), not necessarily at this site: build for x86_64-windows-gnu, or remove the @scriptc/node use from the program's graph.`,
++  );
++}
++
+ /** Selection is deterministic and independent of installation paths. Both
+  * hosts verify and privately stage exactly these artifacts before linking. */
+ export function selectRuntimePackArtifacts(
+@@ -667,6 +686,10 @@ export function selectRuntimePackArtifacts(
+       "unsupported",
+       `ICU is C++, and only the linux-x64-gnu pack builds it. Intl is reached here through the import graph (possibly a dependency's), not necessarily at this site: build for x86_64-linux-gnu with @scriptc/runtime-linux-x64-gnu, or remove the Intl use from the program's graph. scriptc coverage lists the Intl members a program reaches.`,
+     );
++  if (features.nodeIsland === true) {
++    const refusal = nodeIslandRefusal(manifest, selectedFlavor);
++    if (refusal !== null) throw refusal;
++  }
+   return {
+     features,
+     runtime: selectedRuntimeUnits(selectedFlavor, features).map(({ variant }) => variant),
+diff --git a/packages/compiler/src/backend/runtime-pack-targets.test.ts b/packages/compiler/src/backend/runtime-pack-targets.test.ts
+index 5000fdce2c..d5c27f734d 100644
+--- a/packages/compiler/src/backend/runtime-pack-targets.test.ts
++++ b/packages/compiler/src/backend/runtime-pack-targets.test.ts
+@@ -12,6 +12,7 @@ import {
+   LINUX_X64_MUSL_TARGET,
+   MACOS_X64_TARGET,
+   WASM32_WASI_TARGET,
++  WINDOWS_ARM64_MSVC_TARGET,
+   WINDOWS_X64_MSVC_TARGET,
+   type NativeTargetSpec,
+ } from "./targets.js";
+@@ -97,6 +98,7 @@ test.each([
+   LINUX_X64_GNU_TARGET,
+   LINUX_ARM64_GNU_TARGET,
+   WINDOWS_X64_MSVC_TARGET,
++  WINDOWS_ARM64_MSVC_TARGET,
+   LINUX_X64_MUSL_TARGET,
+   LINUX_ARM64_MUSL_TARGET,
+   WASM32_WASI_TARGET,
+@@ -121,6 +123,7 @@ test.each([
+   LINUX_X64_GNU_TARGET,
+   LINUX_ARM64_GNU_TARGET,
+   WINDOWS_X64_MSVC_TARGET,
++  WINDOWS_ARM64_MSVC_TARGET,
+   LINUX_X64_MUSL_TARGET,
+   LINUX_ARM64_MUSL_TARGET,
+ ])("worker objects require matching thread-state variants for $name", async (target) => {
+diff --git a/packages/compiler/src/backend/runtime-pack.test.ts b/packages/compiler/src/backend/runtime-pack.test.ts
+index 9aded8ad57..bf9105ba0c 100644
+--- a/packages/compiler/src/backend/runtime-pack.test.ts
++++ b/packages/compiler/src/backend/runtime-pack.test.ts
+@@ -29,6 +29,7 @@ import {
+ import {
+   LINUX_X64_GNU_TARGET,
+   MACOS_ARM64_TARGET,
++  WINDOWS_ARM64_MSVC_TARGET,
+   WINDOWS_X64_MSVC_TARGET,
+   type NativeTargetSpec,
+ } from "./targets.js";
+@@ -43,7 +44,7 @@ const BASE: NativeLinkFeatures = noLinkFeatures();
+ 
+ async function fixture(
+   target: NativeTargetSpec = MACOS_ARM64_TARGET,
+-  options: { icu?: boolean } = {},
++  options: { icu?: boolean; island?: boolean } = {},
+ ) {
+   const root = await mkdtemp(join(tmpdir(), "scriptc-runtime-pack-unit-"));
+   const packagePath = join(root, "package.json");
+@@ -71,6 +72,7 @@ async function fixture(
+   const regex = await artifact("artifacts/regex.a", "regex");
+   const zlib = await artifact("artifacts/zlib.a", "zlib");
+   const intl = options.icu === true ? await artifact("artifacts/intl.o", "intl") : null;
++  const island = options.island === true ? await artifact("artifacts/island.o", "island") : null;
+   await writeFile(join(root, "license.txt"), "license");
+   const units = [
+     {
+@@ -107,6 +109,15 @@ async function fixture(
+             variants: [{ id: "default", when: {}, defines: [], ...intl }],
+           },
+         ]),
++    ...(island === null
++      ? []
++      : [
++          {
++            source: "scr_node_island.c",
++            predicate: "nodeIsland" as const,
++            variants: [{ id: "default", when: {}, defines: [], ...island }],
++          },
++        ]),
+   ];
+   const manifest: RuntimePackManifest = {
+     schema: "scriptc.runtime-pack.v1",
+@@ -1181,3 +1192,22 @@ describe("runtime pack Intl capability", () => {
+     );
+   });
+ });
++
++describe("runtime pack Node island capability", () => {
++  test("the pack that carries scr_node_island.c links it for a program that calls into Node", async () => {
++    const { manifest } = await fixture(WINDOWS_X64_MSVC_TARGET, { island: true });
++    const selected = selectRuntimePackArtifacts(manifest, { ...BASE, nodeIsland: true }, "release");
++    expect(selected.runtime.map((variant) => variant.path)).toContain("artifacts/island.o");
++  });
++
++  test("a pack without the island units refuses Node islands by target", async () => {
++    const { manifest } = await fixture(WINDOWS_ARM64_MSVC_TARGET);
++    expect(() =>
++      selectRuntimePackArtifacts(manifest, { ...BASE, nodeIsland: true }, "release"),
++    ).toThrow(
++      /the windows-arm64-msvc runtime pack has no Node island support: it ships no Node island objects/,
++    );
++    // A program that never calls into Node links as before.
++    expect(selectRuntimePackArtifacts(manifest, BASE, "release").runtime).toHaveLength(1);
++  });
++});
+diff --git a/packages/compiler/src/backend/runtime-pack.ts b/packages/compiler/src/backend/runtime-pack.ts
+index 151fbfe236..c40228a8bf 100644
+--- a/packages/compiler/src/backend/runtime-pack.ts
++++ b/packages/compiler/src/backend/runtime-pack.ts
+@@ -161,6 +161,18 @@ export async function stageRuntimePackArtifacts(selection: RuntimePackSelection)
+   }
+ }
+ 
++/** The directory of `target`'s installed runtime pack, or null when its
++ * package does not resolve (loadRuntimePack reports that). */
++export function installedRuntimePackRoot(target: NativeTargetSpec): string | null {
++  try {
++    return dirname(
++      createRequire(import.meta.url).resolve(`${target.runtimePackPackage}/package.json`),
++    );
++  } catch {
++    return null;
++  }
++}
++
+ export async function loadRuntimePack(options: {
+   target: NativeTargetSpec;
+   features: NativeLinkFeatures;
+diff --git a/packages/compiler/src/backend/targets.test.ts b/packages/compiler/src/backend/targets.test.ts
+index 2dc1b1484d..fd495e6f9e 100644
+--- a/packages/compiler/src/backend/targets.test.ts
++++ b/packages/compiler/src/backend/targets.test.ts
+@@ -11,6 +11,7 @@ import {
+   MACOS_ARM64_TARGET,
+   MACOS_X64_TARGET,
+   WASM32_WASI_TARGET,
++  WINDOWS_ARM64_MSVC_TARGET,
+   WINDOWS_X64_MSVC_TARGET,
+   executableHardeningLinkerArgs,
+   executableOptimizationLinkerArgs,
+@@ -93,6 +94,7 @@ describe("native code-generation targets", () => {
+       LINUX_ARM64_GNU_TARGET,
+       LINUX_ARM64_MUSL_TARGET,
+       WINDOWS_X64_MSVC_TARGET,
++      WINDOWS_ARM64_MSVC_TARGET,
+     ]) {
+       expect(ffiExtendsNarrowIntegers(target.llvmTriple, "darwin", "arm64")).toBe(false);
+     }
+@@ -188,6 +190,69 @@ describe("native code-generation targets", () => {
+     }
+   });
+ 
++  test("Windows ARM64 is a cross target from every helper host", () => {
++    for (const triple of ["aarch64-windows-gnu", "aarch64-pc-windows-msvc"]) {
++      for (const [platform, arch, release, libc] of [
++        ["darwin", "arm64", "24.0.0", undefined],
++        ["darwin", "x64", "24.0.0", undefined],
++        ["linux", "x64", "6.8.0", "gnu"],
++        ["linux", "arm64", "6.8.0", "musl"],
++        ["win32", "x64", "10.0.0", undefined],
++      ] as const) {
++        expect(
++          nativeCodegenTarget({ SCRIPTC_TARGET: triple }, platform, arch, release, libc),
++        ).toEqual(WINDOWS_ARM64_MSVC_TARGET);
++      }
++    }
++    expect(WINDOWS_ARM64_MSVC_TARGET).toMatchObject({
++      name: "windows-arm64-msvc",
++      llvmTriple: "aarch64-pc-windows-msvc",
++      // Clang's layout for the triple: Windows mangling, AArch64 widths.
++      dataLayout:
++        "e-m:w-p270:32:32-p271:32:32-p272:64:64-p:64:64-i32:32-i64:64-i128:128-n32:64-S128-Fn32",
++      objectFormat: "coff",
++      outputSuffixes: { asm: ".asm", obj: ".obj", exe: ".exe" },
++      minimumOs: "Windows 10",
++      architecture: "arm64",
++      platform: "win32",
++      executableLinkerArgs: ["-target", "aarch64-windows-gnu", "-Wl,--gc-sections"],
++      defaultLinker: "zig",
++      defaultLinkerArgs: ["cc"],
++      linkerTargetTriple: "aarch64-windows-gnu",
++      runtimeSystemLibraries: WINDOWS_X64_MSVC_TARGET.runtimeSystemLibraries,
++      supports: { asm: true, obj: true, exe: true, library: true },
++      llvmBackend: "AArch64",
++      runtimePackPackage: "@scriptc/runtime-win32-arm64-msvc",
++    });
++    expect(nativeHelperForTarget(WINDOWS_ARM64_MSVC_TARGET, "darwin", "arm64")?.packageName).toBe(
++      "@scriptc/llvm-darwin-arm64",
++    );
++    expect(nativeHelperForTarget(WINDOWS_ARM64_MSVC_TARGET, "win32", "x64")?.packageName).toBe(
++      "@scriptc/llvm-win32-x64-msvc",
++    );
++    // The x64 Windows triples keep their own target.
++    expect(selectNativeTarget("x86_64-windows-gnu", MACOS_ARM64_TARGET, "darwin")).toEqual(
++      WINDOWS_X64_MSVC_TARGET,
++    );
++  });
++
++  test("Windows ARM64 hosts have no helper yet", () => {
++    expect(nativeCodegenTarget({}, "win32", "arm64", "10.0.0")).toBeNull();
++    expect(
++      nativeCodegenTarget({ SCRIPTC_TARGET: "aarch64-windows-gnu" }, "win32", "arm64", "10.0.0"),
++    ).toBeNull();
++    expect(nativeHelperForTarget(WINDOWS_ARM64_MSVC_TARGET, "win32", "arm64")).toBeNull();
++    expect(nativeCodegenTargetRefusal({}, "win32", "arm64", "10.0.0")).toContain("win32 arm64");
++    expect(
++      nativeCodegenTargetRefusal(
++        { SCRIPTC_TARGET: "aarch64-windows-gnu" },
++        "win32",
++        "arm64",
++        "10.0.0",
++      ),
++    ).toContain("SCRIPTC_TARGET=aarch64-windows-gnu");
++  });
++
+   test.each(["x64", "arm64"])(
+     "GNU %s release links honor an explicit libc floor on the same host",
+     (architecture) => {
+@@ -294,7 +359,13 @@ describe("native code-generation targets", () => {
+     expect(staticLinkRefusal({ ...request, sanitize: true, target: LINUX_X64_GNU_TARGET })).toMatch(
+       "cannot be combined with --sanitize",
+     );
+-    for (const target of [MACOS_ARM64_TARGET, WINDOWS_X64_MSVC_TARGET, WASM32_WASI_TARGET, null])
++    for (const target of [
++      MACOS_ARM64_TARGET,
++      WINDOWS_X64_MSVC_TARGET,
++      WINDOWS_ARM64_MSVC_TARGET,
++      WASM32_WASI_TARGET,
++      null,
++    ])
+       expect(staticLinkRefusal({ ...request, target })).toBe(
+         "--static is only supported for Linux executables",
+       );
+diff --git a/packages/compiler/src/backend/targets.ts b/packages/compiler/src/backend/targets.ts
+index fc00756e1f..65809ade90 100644
+--- a/packages/compiler/src/backend/targets.ts
++++ b/packages/compiler/src/backend/targets.ts
+@@ -16,6 +16,7 @@ export type NativeTargetName =
+   | "linux-x64-gnu"
+   | "linux-arm64-gnu"
+   | "windows-x64-msvc"
++  | "windows-arm64-msvc"
+   | "linux-x64-musl"
+   | "linux-arm64-musl"
+   | "wasm32-wasi"
+@@ -278,6 +279,8 @@ const ARM64_ELF_LAYOUT =
+   "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32";
+ const X64_COFF_LAYOUT =
+   "e-m:w-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128";
++const ARM64_COFF_LAYOUT =
++  "e-m:w-p270:32:32-p271:32:32-p272:64:64-p:64:64-i32:32-i64:64-i128:128-n32:64-S128-Fn32";
+ const WASI_LAYOUT = "e-m:e-p:32:32-p10:8:8-p20:8:8-i64:64-i128:128-n32:64-S128-ni:1:10:20";
+ 
+ const DARWIN_ARM64_HELPER: NativeHelperSpec = {
+@@ -482,6 +485,21 @@ export const WINDOWS_X64_MSVC_TARGET: NativeTargetSpec = {
+   runtimePackPackage: "@scriptc/runtime-win32-x64-msvc",
+ };
+ 
++export const WINDOWS_ARM64_MSVC_TARGET: NativeTargetSpec = {
++  ...WINDOWS_X64_MSVC_TARGET,
++  name: "windows-arm64-msvc",
++  llvmTriple: "aarch64-pc-windows-msvc",
++  dataLayout: ARM64_COFF_LAYOUT,
++  architecture: "arm64",
++  // As on x64, the runtime pack is built against Zig's MinGW-compatible
++  // Windows sysroot; its ARM64 COFF ABI is compatible with the helper's
++  // MSVC-flavored object.
++  executableLinkerArgs: ["-target", "aarch64-windows-gnu", "-Wl,--gc-sections"],
++  linkerTargetTriple: "aarch64-windows-gnu",
++  llvmBackend: "AArch64",
++  runtimePackPackage: "@scriptc/runtime-win32-arm64-msvc",
++};
++
+ export const LINUX_X64_MUSL_TARGET: NativeTargetSpec = {
+   ...LINUX_X64_GNU_TARGET,
+   name: "linux-x64-musl",
+@@ -588,6 +606,7 @@ export const NATIVE_TARGETS = [
+   LINUX_X64_GNU_TARGET,
+   LINUX_ARM64_GNU_TARGET,
+   WINDOWS_X64_MSVC_TARGET,
++  WINDOWS_ARM64_MSVC_TARGET,
+   LINUX_X64_MUSL_TARGET,
+   LINUX_ARM64_MUSL_TARGET,
+   WASM32_WASI_TARGET,
+@@ -713,6 +732,9 @@ function requestedTarget(
+     case "x86_64-windows-gnu":
+     case "x86_64-pc-windows-msvc":
+       return WINDOWS_X64_MSVC_TARGET;
++    case "aarch64-windows-gnu":
++    case "aarch64-pc-windows-msvc":
++      return WINDOWS_ARM64_MSVC_TARGET;
+     case "aarch64-apple-ios":
+       return hostPlatform === "darwin" ? IOS_ARM64_TARGET : null;
+     case "aarch64-apple-ios-simulator":
+diff --git a/packages/compiler/src/executable/islands.ts b/packages/compiler/src/executable/islands.ts
+index 51be80095f..fee806ab8a 100644
+--- a/packages/compiler/src/executable/islands.ts
++++ b/packages/compiler/src/executable/islands.ts
+@@ -15,9 +15,16 @@
+  *
+  * A module that left lowering with an island record and no island call
+  * loses the record. */
+-import { basename, dirname } from "node:path";
++import { readFileSync } from "node:fs";
++import { basename, dirname, join } from "node:path";
++import {
++  nodeIslandRefusal,
++  parseRuntimePackManifest,
++  type RuntimePackManifest,
++} from "../backend/runtime-pack-core.js";
+ import type { CompileOutputKind } from "../compile-types.js";
+ import {
++  nativeCodegenDiag,
+   nodeIslandModuleDiag,
+   nodeIslandNodeDiag,
+   type ScrDiagnostic,
+@@ -45,6 +52,31 @@ export interface IslandBuildRequest {
+    * (PreparedExecutableModule.nodeIslandUse), which SC8005's hint names
+    * when no pack can be recorded. */
+   nodeIslandUse?: { file: string; api: string };
++  /** The directory of the target's runtime pack, or null when none is
++   * installed. A pack without the island units refuses the program before
++   * a libnode pack is looked for, so the build names the capability the
++   * target lacks rather than a libnode pack it could never use. */
++  runtimePack?: () => string | null;
++}
++
++/** The SC3002 of a runtime pack that ships no island units
++ * (nodeIslandRefusal), or null. An absent or unreadable pack is reported
++ * where the link loads it. */
++function runtimePackIslandRefusal(root: string | null, entryPath: string): ScrDiagnostic | null {
++  if (root === null) return null;
++  let manifest: RuntimePackManifest;
++  try {
++    manifest = parseRuntimePackManifest(
++      JSON.parse(readFileSync(join(root, "runtime-pack.json"), "utf8")),
++    );
++  } catch {
++    return null;
++  }
++  const release = manifest.flavors.release;
++  const refusal = release === undefined ? null : nodeIslandRefusal(manifest, release);
++  return refusal === null
++    ? null
++    : nativeCodegenDiag("SC3002", refusal.message, entryPath, refusal.hint);
+ }
+ 
+ export type FinishedIslands =
+@@ -73,6 +105,8 @@ export function finishNodeIslands(
+     return { ok: true };
+   }
+   if (outputKind === "exe") {
++    const refused = runtimePackIslandRefusal(request.runtimePack?.() ?? null, entryPath);
++    if (refused !== null) return { ok: false, diagnostic: refused };
+     const target = request.target();
+     const recorded = libnodeRecordFor(target, libnode, outPath, process.env, projectDir);
+     if (typeof recorded === "string")
+diff --git a/packages/compiler/src/index.ts b/packages/compiler/src/index.ts
+index 23175638c8..2afd519113 100644
+--- a/packages/compiler/src/index.ts
++++ b/packages/compiler/src/index.ts
+@@ -143,6 +143,7 @@ import { windowsSubsystemLinkerArgs, type WindowsSubsystem } from "./backend/tar
+ import { createNativeLinkInfo } from "./backend/native-link-info.js";
+ import {
+   RuntimePackError,
++  installedRuntimePackRoot,
+   loadRuntimePack,
+   type RuntimePackSelection,
+ } from "./backend/runtime-pack.js";
+@@ -1335,6 +1336,10 @@ async function prepareExecutableInput(
+     outPath: opts.outPath,
+     libnode: opts.libnode,
+     target: () => libnodeTarget(process.env),
++    runtimePack: () => {
++      const target = nativeCodegenTarget();
++      return target === null ? null : installedRuntimePackRoot(target);
++    },
+     ...(prepared.nodeIslandUse !== undefined ? { nodeIslandUse: prepared.nodeIslandUse } : {}),
+   });
+   if (!islands.ok) return { ok: false, diagnostics: [islands.diagnostic], sourceTexts };
+diff --git a/packages/compiler/src/native/prepare.ts b/packages/compiler/src/native/prepare.ts
+index fb9f1ec951..36b7c2c4e0 100644
+--- a/packages/compiler/src/native/prepare.ts
++++ b/packages/compiler/src/native/prepare.ts
+@@ -612,6 +612,7 @@ export function prepareNativeExecutable(
+       outPath: options.outPath,
+       libnode: options.libnode,
+       target: () => toolchain.target.name,
++      runtimePack: () => toolchain.runtimePackRoot,
+       ...(prepared.nodeIslandUse !== undefined ? { nodeIslandUse: prepared.nodeIslandUse } : {}),
+     });
+     if (!islands.ok) {
+diff --git a/packages/compiler/test/node-island-pack-hint.test.ts b/packages/compiler/test/node-island-pack-hint.test.ts
+index d09ccdc95f..141c668f25 100644
+--- a/packages/compiler/test/node-island-pack-hint.test.ts
++++ b/packages/compiler/test/node-island-pack-hint.test.ts
+@@ -1,4 +1,4 @@
+-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
++import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+ import { join } from "node:path";
+ import { expect, test } from "vitest";
+ import { compile } from "../src/index.js";
+@@ -36,3 +36,42 @@ test("SC8005 points at the use and at the install line for this host", async ()
+   if (pack === null) expect(diag?.hint).toContain("packages/libnode-common/build-pack.mjs");
+   else expect(diag?.hint).toContain(`npm i ${pack}@`);
+ });
++
++/* A runtime pack without the island units (windows-arm64-msvc) refuses the
++ * program by the capability it lacks before any libnode pack is looked for:
++ * no libnode pack could make it link. */
++const windowsArm64Pack = join(
++  import.meta.dirname,
++  "../../runtime-win32-arm64-msvc/runtime-pack.json",
++);
++test.runIf(existsSync(windowsArm64Pack))(
++  "SC3002 names a target whose runtime pack has no Node islands",
++  async () => {
++    const islandDir = `${dir}-windows-arm64`;
++    rmSync(islandDir, { recursive: true, force: true });
++    mkdirSync(islandDir, { recursive: true });
++    writeFileSync(join(islandDir, "island.cjs"), 'exports.answer = () => "native";\n');
++    const entry = join(islandDir, "main.ts");
++    writeFileSync(
++      entry,
++      'import { callSync } from "@scriptc/node";\nconsole.log(callSync("./island.cjs", "answer"));\n',
++    );
++    const savedTarget = process.env["SCRIPTC_TARGET"];
++    process.env["SCRIPTC_TARGET"] = "aarch64-windows-gnu";
++    let result: Awaited<ReturnType<typeof compile>>;
++    try {
++      result = await compile(entry, { outDir: islandDir, outPath: join(islandDir, "main.exe") });
++    } finally {
++      if (savedTarget === undefined) delete process.env["SCRIPTC_TARGET"];
++      else process.env["SCRIPTC_TARGET"] = savedTarget;
++      rmSync(islandDir, { recursive: true, force: true });
++    }
++    if (result.ok) throw new Error("expected the build to refuse Node islands");
++    expect(result.diagnostics.map((d) => d.code)).toEqual(["SC3002"]);
++    expect(result.diagnostics[0]?.message).toContain(
++      "the windows-arm64-msvc runtime pack has no Node island support",
++    );
++    expect(result.diagnostics[0]?.hint).toContain("x86_64-windows-gnu");
++  },
++  300_000,
++);
+diff --git a/packages/runtime-win32-arm64-msvc/package.json b/packages/runtime-win32-arm64-msvc/package.json
+new file mode 100644
+index 0000000000..e3dd1c8f99
+--- /dev/null
++++ b/packages/runtime-win32-arm64-msvc/package.json
+@@ -0,0 +1,24 @@
++{
++  "name": "@scriptc/runtime-win32-arm64-msvc",
++  "version": "0.5.0",
++  "description": "Precompiled scriptc runtime pack for Windows ARM64 MSVC",
++  "license": "Apache-2.0",
++  "homepage": "https://scriptc.dev",
++  "repository": {
++    "type": "git",
++    "url": "git+https://github.com/vercel-labs/scriptc.git",
++    "directory": "packages/runtime-win32-arm64-msvc"
++  },
++  "files": [
++    "artifacts",
++    "runtime-pack.json"
++  ],
++  "scripts": {
++    "build": "true",
++    "build:native": "node scripts/build.mjs",
++    "prepack": "node scripts/verify.mjs"
++  },
++  "publishConfig": {
++    "access": "public"
++  }
++}
+diff --git a/packages/runtime-win32-arm64-msvc/scripts/build.mjs b/packages/runtime-win32-arm64-msvc/scripts/build.mjs
+new file mode 100644
+index 0000000000..6ee734cdb1
+--- /dev/null
++++ b/packages/runtime-win32-arm64-msvc/scripts/build.mjs
+@@ -0,0 +1,53 @@
++import { dirname } from "node:path";
++import { fileURLToPath } from "node:url";
++if (
++  process.env.SCRIPTC_BUILD_CROSS !== "1" &&
++  (process.platform !== "win32" || process.arch !== "arm64")
++) {
++  process.stdout.write("@scriptc/runtime-win32-arm64-msvc: skipped on this host\n");
++  process.exit(0);
++}
++process.env.SCRIPTC_RUNTIME_PACK_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
++// As on x64, the helper's MSVC-flavored ARM64 COFF objects follow the same
++// calling convention as Zig's MinGW runtime, and the runtime compiles against
++// Zig's Windows GNU sysroot for its POSIX-shaped surface.
++process.env.SCRIPTC_RUNTIME_PACK_CONFIG = JSON.stringify({
++  platform: "win32",
++  runtimeDefines: [],
++  extraRuntimeSources: ["scr_win.c"],
++  // Node islands switch onto Node's stack with an x64-only context switch
++  // (ni_ctx_swap in scr_node_island.c), so this pack ships no island units
++  // and the compiler refuses programs that run code in Node.js here.
++  omitOptionalSources: [
++    "scr_node_island.c",
++    "scr_node_island_handle.c",
++    "scr_node_island_export.c",
++    "scr_node_island_boot.c",
++    "scr_node_island_gc.c",
++    "scr_node_island_stdio.c",
++    "scr_node_island_abort.c",
++    "scr_node_island_events.c",
++    "scr_node_island_child.c",
++  ],
++  compiler: "zig",
++  compilerArgs: ["cc"],
++  archiver: "zig",
++  archiverArgs: ["ar"],
++  target: {
++    name: "windows-arm64-msvc",
++    llvm_triple: "aarch64-pc-windows-msvc",
++    architecture: "arm64",
++    object_format: "coff",
++    minimum_os: "Windows 10",
++  },
++  targetArgs: ["-target", "aarch64-windows-gnu"],
++  compileFlags: ["-ffunction-sections", "-fdata-sections"],
++  systemLibraries: [
++    { name: "advapi32", predicate: true },
++    { name: "iphlpapi", predicate: true },
++    { name: "ws2_32", predicate: true },
++    { name: "bcrypt", predicate: "tlsEffective" },
++    { name: "crypt32", predicate: "tlsCaEffective" },
++  ],
++});
++await import("../../runtime-pack-common/scripts/build.mjs");
+diff --git a/packages/runtime-win32-arm64-msvc/scripts/verify.mjs b/packages/runtime-win32-arm64-msvc/scripts/verify.mjs
+new file mode 100644
+index 0000000000..6f131be983
+--- /dev/null
++++ b/packages/runtime-win32-arm64-msvc/scripts/verify.mjs
+@@ -0,0 +1,4 @@
++import { dirname } from "node:path";
++import { fileURLToPath } from "node:url";
++process.env.SCRIPTC_RUNTIME_PACK_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
++await import("../../runtime-pack-common/scripts/verify.mjs");
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index 56cda66f94..60fbfc2bd6 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -235,6 +235,9 @@ importers:
+       '@scriptc/runtime-wasm32-wasi':
+         specifier: workspace:*
+         version: link:../runtime-wasm32-wasi
++      '@scriptc/runtime-win32-arm64-msvc':
++        specifier: workspace:*
++        version: link:../runtime-win32-arm64-msvc
+       '@scriptc/runtime-win32-x64-msvc':
+         specifier: workspace:*
+         version: link:../runtime-win32-x64-msvc
+@@ -295,6 +298,8 @@ importers:
+ 
+   packages/runtime-wasm32-wasi: {}
+ 
++  packages/runtime-win32-arm64-msvc: {}
++
+   packages/runtime-win32-x64-msvc: {}
+ 
+   packages/threads: {}
+diff --git a/scripts/surface-manifest.mjs b/scripts/surface-manifest.mjs
+index 337d3c6203..2ee6b1afcc 100644
+--- a/scripts/surface-manifest.mjs
++++ b/scripts/surface-manifest.mjs
+@@ -40,6 +40,7 @@ for (const pkg of [
+   "runtime-linux-x64-musl",
+   "runtime-linux-arm64-musl",
+   "runtime-win32-x64-msvc",
++  "runtime-win32-arm64-msvc",
+   "runtime-wasm32-wasi",
+   "llvm-darwin-arm64",
+   "llvm-darwin-x64",
+diff --git a/scripts/sync-versions.mjs b/scripts/sync-versions.mjs
+index 3f564b15e5..433ce0df1a 100644
+--- a/scripts/sync-versions.mjs
++++ b/scripts/sync-versions.mjs
+@@ -25,6 +25,7 @@ for (const pkg of [
+   "runtime-linux-x64-musl",
+   "runtime-linux-arm64-musl",
+   "runtime-win32-x64-msvc",
++  "runtime-win32-arm64-msvc",
+   "runtime-wasm32-wasi",
+   "runtime-ios-arm64",
+   "runtime-ios-simulator-arm64",
+diff --git a/tests/harness/surface-manifest.test.ts b/tests/harness/surface-manifest.test.ts
+index ee50d1b3a6..e3a9d433a0 100644
+--- a/tests/harness/surface-manifest.test.ts
++++ b/tests/harness/surface-manifest.test.ts
+@@ -54,6 +54,7 @@ describe("surface manifest generation", () => {
+     expect(readJson("packages/runtime-linux-x64-musl/package.json").version).toBe(releaseVersion);
+     expect(readJson("packages/runtime-linux-arm64-musl/package.json").version).toBe(releaseVersion);
+     expect(readJson("packages/runtime-win32-x64-msvc/package.json").version).toBe(releaseVersion);
++    expect(readJson("packages/runtime-win32-arm64-msvc/package.json").version).toBe(releaseVersion);
+     expect(readJson("packages/runtime-wasm32-wasi/package.json").version).toBe(releaseVersion);
+     expect(readJson("packages/llvm-darwin-arm64/package.json").version).toBe(releaseVersion);
+     expect(readJson("packages/llvm-darwin-x64/package.json").version).toBe(releaseVersion);

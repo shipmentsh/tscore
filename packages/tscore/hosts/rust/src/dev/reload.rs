@@ -26,7 +26,7 @@ impl Engine {
         });
         drop(told);
         let streams: Vec<_> = self.shared.streams.lock().unwrap().drain().collect();
-        streams.into_iter().for_each(|(_, values)| end(values));
+        streams.into_iter().filter_map(|(_, values)| values).for_each(end);
         self.stop_io();
     }
 
@@ -35,8 +35,12 @@ impl Engine {
     pub(super) fn resume(&self) {
         let mut told = self.told();
         let mut first = vec![format!(r#"{{"id":0,"restore":{}}}"#, encode(&told.states))];
+        first.extend(told.system.clone());
         if let Some(online) = told.online {
             first.push(format!(r#"{{"id":-1,"online":{online}}}"#));
+        }
+        if let Some(active) = told.active {
+            first.push(format!(r#"{{"id":-1,"active":{active}}}"#));
         }
         for (function, arguments) in &told.replays {
             first.push(format!(r#"{{"id":-1,"call":{},"model":0,"args":{}}}"#, encode(function), encode(arguments)));

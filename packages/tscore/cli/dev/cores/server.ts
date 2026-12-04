@@ -54,20 +54,27 @@ function requestIn(line: string): { attach?: App; ask?: Ask } | undefined {
 let lastAsked = -1;
 
 /** Calls the core of the app that connected last, as tscore state and tscore call ask. */
-async function ask({ call, args, model, android }: Ask): Promise<Reply> {
+async function ask({ call, args, model, android, token }: Ask): Promise<Reply> {
   const connection = [...cores.connections]
     .filter(({ app }) => (app.platform === "android") === android)
     .at(-1);
-  if (!connection)
+  if (!connection) {
+    const other = [...cores.connections].some(
+      ({ app }) => (app.platform === "android") !== android,
+    );
+    const hint = other ? `: ${android ? "leave out" : "pass"} --android for the one that is` : "";
     return {
       ok: false,
       code: "offline",
-      message: `no ${android ? "Android " : ""}debug app is connected to tscore dev`,
+      message: `no ${android ? "Android " : ""}debug app is connected to tscore dev${hint}`,
     };
+  }
   const { core } = connection;
   const id = --lastAsked;
   return new Promise((resolve) => {
     core.asked.set(id, resolve);
-    toCore(core, [JSON.stringify({ id, call, args, ...(model === 0 ? {} : { model }) })]);
+    // The core checks the token, as a debug build's control port has it do.
+    const line = JSON.stringify({ call, args, model, token });
+    toCore(core, [JSON.stringify({ id, call: "tscore.control", args: JSON.stringify([line]) })]);
   });
 }

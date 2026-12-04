@@ -9,7 +9,8 @@ extension Engine {
     let id = message.id ?? 0
     let interface = message.name ?? ""
     let method = message.method ?? ""
-    let generation = lock.withLock { self.generation }
+    // This core's, not the engine's: a reload may have started while this turn runs.
+    let generation = io.generation
     guard let provider = lock.withLock({ providers[interface] }) else {
       if id != 0 { refuse(id, code: "invalid", message: "The app hasn't provided \(interface); pass an implementation when it makes the core", generation: generation) }
       return log.error("the app hasn't provided the native interface \(interface, privacy: .public)")
@@ -18,7 +19,8 @@ extension Engine {
     lock.withLock {
       let task = Task { [self] in
         await callNative(provider, interface, method, message.args ?? "[]", id: id, generation: generation)
-        if id != 0 { _ = lock.withLock { nativeTasks.removeValue(forKey: id) } }
+        // A reloaded core reuses ids, so an older core's task leaves the new one's entry alone.
+        if id != 0 { lock.withLock { if self.generation == generation { nativeTasks.removeValue(forKey: id) } } }
       }
       if id != 0 { nativeTasks[id] = task }
     }

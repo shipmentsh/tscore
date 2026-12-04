@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SQLite3
 
@@ -10,6 +11,8 @@ final class IO: @unchecked Sendable {
   let timerQueue = DispatchQueue(label: "tscore.timers")
   /// Keychain calls can wait on a system prompt, so they run here rather than on the core's thread.
   let secretQueue = DispatchQueue(label: "tscore.secrets")
+  /// Files can be large, so they're read and written here, in the order the core asked.
+  let fileQueue = DispatchQueue(label: "tscore.files")
   // Guarded by lock.
   var timers: [Int: DispatchSourceTimer] = [:]
   var sockets: [Int: URLSessionWebSocketTask] = [:]
@@ -58,7 +61,11 @@ final class IO: @unchecked Sendable {
     case "websocket.close": closeSocket(message)
     case "sqlite.open", "sqlite.exec", "sqlite.run", "sqlite.all", "sqlite.close": sqlite(id, message)
     case "secret.get", "secret.set", "secret.delete": secretQueue.async { self.secret(id, message) }
-    case "kv.get", "kv.set", "kv.delete": keyValue(id, message)
+    case "kv.get", "kv.set", "kv.delete", "kv.keys": keyValue(id, message)
+    case "file.read", "file.write", "file.list", "file.delete": file(id, message)
+    case "crypto.digest", "crypto.hmac", "crypto.encrypt", "crypto.decrypt", "crypto.pbkdf2", "crypto.generate", "crypto.sign",
+      "crypto.verify", "crypto.derive":
+      crypto(id, message)
     case "log": log(message)
     default: refuse(id, "invalid", "The host has no handler for \(message.op)")
     }
@@ -82,15 +89,55 @@ final class IO: @unchecked Sendable {
     return request
   }
 
-  private func origin(_ address: String) -> String {
+  func origin(_ address: String) -> String {
     guard let url = URL(string: address), let scheme = url.scheme, let host = url.host() else { return address }
     return url.port.map { "\(scheme)://\(host):\($0)" } ?? "\(scheme)://\(host)"
   }
 
-  /// A file of one of the core's folders, its name percent-encoded so no name reaches another folder.
+  /// A file of one of the core's folders, named as every host names it, so no name reaches another folder.
   func named(_ folder: String, _ name: String) -> URL {
-    let key = name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
-    return engine.folder.appending(path: "\(folder)/\(key)")
+    engine.folder.appending(path: "\(folder)/\(IO.fileName(name))")
+  }
+
+  /// `k` and the name's UTF-8 in lowercase hex, or past 200 characters `h` and its SHA-256 in hex, whose file starts
+  /// with the name (see `stored`).
+  static func fileName(_ name: String) -> String {
+    let hex = "k" + Data(name.utf8).hex
+    return hex.count <= 200 ? hex : "h" + Data(SHA256.hash(data: Data(name.utf8))).hex
+  }
+
+  /// What a name's file holds: the value, after the name for an `h` file.
+  static func stored(_ name: String, _ value: Data) -> Data {
+    guard fileName(name).hasPrefix("h") else { return value }
+    let key = Data(name.utf8)
+    return Data("\(key.count)\n".utf8) + key + value
+  }
+
+  /// A file's name and value, from its file name and bytes, or nil for a file that isn't a name's.
+  static func unstored(_ file: String, _ contents: Data?) -> (name: String, value: Data?)? {
+    if file.hasPrefix("k"), let bytes = Data(hex: file.dropFirst()), let name = String(data: bytes, encoding: .utf8) {
+      return (name, contents)
+    }
+    guard file.hasPrefix("h"), file.count == 65, let contents, let newline = contents.firstIndex(of: 10),
+      let length = Int(String(decoding: contents[contents.startIndex..<newline], as: UTF8.self)),
+      contents.endIndex - newline - 1 >= length,
+      let name = String(data: contents[(newline + 1)..<(newline + 1 + length)], encoding: .utf8)
+    else { return nil }
+    return (name, Data(contents[(newline + 1 + length)...]))
+  }
+
+  /// The file an app:/ path names, in the core's files folder. Each part after app:/ must be a name, not empty, . or ..
+  func appFile(_ path: String) throws -> URL {
+    let parts = path.hasPrefix("app:/") ? path.dropFirst(5).split(separator: "/", omittingEmptySubsequences: false) : []
+    guard !parts.isEmpty, !parts.contains(where: { ["", ".", ".."].contains($0) }) else {
+      throw Refusal(code: "invalid", message: "\(path) must start with app:/ and have no empty, . or .. parts")
+    }
+    return engine.folder.appending(path: "files").appending(path: String(path.dropFirst(5)))
+  }
+
+  /// UTF-16 code unit order, as JavaScript sorts strings.
+  func byCodeUnit(_ a: String, _ b: String) -> Bool {
+    a.utf16.lexicographicallyPrecedes(b.utf16)
   }
 
   private func log(_ message: Outgoing) {
@@ -101,5 +148,29 @@ final class IO: @unchecked Sendable {
     case "error": engine.log.error("\(text, privacy: .public)")
     default: engine.log.info("\(text, privacy: .public)")
     }
+  }
+}
+
+/// A request refused with a code of its own rather than error.
+struct Refusal: Error {
+  let code: String
+  let message: String
+}
+
+extension Data {
+  var hex: String { map { String(format: "%02x", $0) }.joined() }
+
+  /// Bytes from lowercase hex, or nil when it isn't.
+  init?(hex: Substring) {
+    guard hex.count % 2 == 0 else { return nil }
+    var bytes = [UInt8]()
+    var index = hex.startIndex
+    while index < hex.endIndex {
+      let next = hex.index(index, offsetBy: 2)
+      guard let byte = UInt8(hex[index..<next], radix: 16), hex[index..<next] == hex[index..<next].lowercased() else { return nil }
+      bytes.append(byte)
+      index = next
+    }
+    self.init(bytes)
   }
 }

@@ -10,6 +10,11 @@ import { checkCompiles } from "../cli/build/core.ts";
 import { loadProject, type Project } from "../cli/build/project.ts";
 import { installedScriptc } from "../cli/build/scriptc.ts";
 import { BuildError } from "../cli/errors.ts";
+import { csharpFile } from "../cli/generate/csharp/index.ts";
+import { entryFile } from "../cli/generate/entry.ts";
+import { kotlinFile } from "../cli/generate/kotlin/index.ts";
+import { rustFile } from "../cli/generate/rust/index.ts";
+import { swiftFile } from "../cli/generate/swift/index.ts";
 
 const surface = check(loadProject(join(import.meta.dirname, "kitchen")));
 
@@ -23,6 +28,7 @@ test("states, inputs and derived values, with what is kept", () => {
     search: "input",
     count: "derived",
     online: "derived",
+    active: "derived",
   });
 });
 
@@ -148,6 +154,102 @@ test("every surface problem is reported in one run, each with its id", async () 
     "core/index.ts:6 surface-keep-private",
     "core/index.ts:8 surface-unsupported-export",
   ]);
+});
+
+test("types the generated APIs can't name are refused", async () => {
+  const source = [
+    'import { state } from "tscore";',
+    'import type { User as Other } from "../other.ts";',
+    "export type Page<T> = { items: T[] };",
+    "export type User = { name: string };",
+    'export type Kind = "a-b" | "aB";',
+    'export type Row = { "first-name": string };',
+    "export const page = state<Page<User>>({ items: [] });",
+    'export const user = state<User>({ name: "" });',
+    'export const other = state<Other>({ id: "" });',
+    'export const kind = state<Kind>("aB");',
+    'export const row = state<Row>({ "first-name": "" });',
+    'export const pair = state<[number, string]>([1, ""]);',
+    'export const one = state<"x">("x");',
+    "export const byNumber = state<Record<number, string>>({});",
+    "",
+  ].join("\n");
+  expect(
+    await problemsIn(source, check, { "other.ts": "export type User = { id: string };\n" }),
+  ).toEqual([
+    "core/index.ts:6 surface-name",
+    "core/index.ts:7 surface-generic-type",
+    "core/index.ts:9 surface-type-name",
+    "core/index.ts:10 surface-case-names",
+    "core/index.ts:12 surface-type",
+    "core/index.ts:13 surface-type",
+    "core/index.ts:14 surface-type",
+  ]);
+});
+
+test("exports whose names the generated classes can't keep apart are refused", async () => {
+  expect(await problemsIn("export default async function run(): Promise<void> {}\n")).toEqual([
+    "core/index.ts:1 surface-default-export",
+  ]);
+  expect(
+    await problemsIn('import { state } from "tscore";\nexport const setActive = state(false);\n'),
+  ).toEqual(["core/index.ts:2 surface-member-name"]);
+  expect(
+    await problemsIn(
+      'import { input } from "tscore";\nexport const count = input(0);\nexport async function setCount(): Promise<void> {}\n',
+    ),
+  ).toEqual(["core/index.ts:3 surface-member-name"]);
+});
+
+test("names each language keeps for itself, and types that shadow each other, come out written", async () => {
+  const source = [
+    'import { state } from "tscore";',
+    "export type User = { name: string };",
+    "export type Post = { body: string };",
+    "export type Tag = { tag: string; default: boolean; final: boolean; crate: string; self: number };",
+    'export type Event = { type: "user"; user: User } | { type: "post"; post: Post };',
+    "export type Empty = {};",
+    "export type Doc = { text: string };",
+    'export const doc = state<Doc>({ text: "" }, { sample: { text: \'"## and "### too\' } });',
+    "export const type = state(0);",
+    "export async function tag(): Promise<Tag> {",
+    "  throw new Error();",
+    "}",
+    "export async function last(): Promise<Event> {",
+    "  throw new Error();",
+    "}",
+    "export async function empty(): Promise<Empty> {",
+    "  return {};",
+    "}",
+    'export async function later(first = "x", second: number): Promise<void> {}',
+    "",
+  ].join("\n");
+  const options = { name: "app", className: "AppCore", grants: [], source: "core/index.ts" };
+  let files: Record<string, string> = {};
+  await problemsIn(source, (project) => {
+    const found = check(project);
+    files = {
+      swift: swiftFile(found, { ...options, module: "AppCoreC" }),
+      kotlin: kotlinFile(found, { ...options, namespace: "x.y" }),
+      csharp: csharpFile(found, { ...options, namespace: "X" }),
+      rust: rustFile(found, options),
+      entry: entryFile(found, "./core/index.ts", false),
+    };
+  });
+  expect(files.swift).toContain("`default` = try container.decode(Bool.self");
+  expect(files.swift).toContain('####"{"text":"\\"## and \\"### too"}"####');
+  expect(files.kotlin).toContain("val user: x.y.User,");
+  expect(files.kotlin).toContain("data object Empty");
+  expect(files.csharp).toContain('[property: JsonPropertyName("tag")] string TagValue');
+  expect(files.csharp).toContain("global::X.User UserValue");
+  expect(files.csharp).toContain("LaterAsync(string? first, double second)");
+  expect(files.rust).toContain("pub r#final: bool,");
+  expect(files.rust).toContain("pub crate_: String,");
+  expect(files.rust).toContain("pub self_: f64,");
+  expect(files.rust).toContain("first: Option<&str>, second: f64");
+  expect(files.rust).toContain("*self.imp().r#type.borrow()");
+  expect(files.entry).toContain('import * as core from "./core/index.ts";');
+  expect(files.entry).toContain("await core.tag()");
 });
 
 test("eval and new Function in the core, which would throw at run time", async () => {

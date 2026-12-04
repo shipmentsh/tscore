@@ -15,7 +15,7 @@ public sealed partial class Engine
 
   private void Run(ICoreLibrary library, int mine)
   {
-    HandleTurn(library.Start());
+    HandleTurn(library.Start(), mine);
     if (standIn)
     {
       // It has nothing to run, so what's for the core waits here for tscore dev's.
@@ -30,15 +30,15 @@ public sealed partial class Engine
     {
       if (item is Inbound.FromCore(var lines))
       {
-        foreach (var line in lines) Handle(Encoding.UTF8.GetBytes(line));
+        foreach (var line in lines) Handle(Encoding.UTF8.GetBytes(line), mine);
         Deliver();
       }
-      else Turn(library, (Inbound.ToCore)item);
+      else Turn(library, (Inbound.ToCore)item, mine);
     }
   }
 
   /// <summary>Hands the core one message, and logs a turn that ran past its budget.</summary>
-  private void Turn(ICoreLibrary library, Inbound.ToCore item)
+  private void Turn(ICoreLibrary library, Inbound.ToCore item, int mine)
   {
     var (message, budget, _, _) = item;
     var started = Stopwatch.GetTimestamp();
@@ -47,7 +47,7 @@ public sealed partial class Engine
     Interlocked.Exchange(ref turnStarted, 0);
     var took = Stopwatch.GetElapsedTime(started);
     if (took > budget) Log("warn", $"a turn took {took.TotalMilliseconds:0} ms, past its {budget.TotalMilliseconds:0} ms budget, handling {Encoding.UTF8.GetString(message.AsSpan(0, Math.Min(message.Length, 120)))}");
-    HandleTurn(sent);
+    HandleTurn(sent, mine);
   }
 
   /// <summary>Waits for what the core handles next, and gives nothing once another core takes its place.</summary>
@@ -64,14 +64,14 @@ public sealed partial class Engine
   }
 
   /// <summary>Handles what the core sent during a turn: each message is a kind byte (0 sent, 1 panic), a 4-byte length and its bytes.</summary>
-  private void HandleTurn(ReadOnlySpan<byte> sent)
+  private void HandleTurn(ReadOnlySpan<byte> sent, int mine)
   {
     while (sent.Length >= 5)
     {
       var length = BinaryPrimitives.ReadInt32BigEndian(sent[1..]);
       var bytes = sent.Slice(5, length);
       if (sent[0] == 1) Log("fault", Encoding.UTF8.GetString(bytes));
-      else Handle(bytes);
+      else Handle(bytes, mine);
       sent = sent[(5 + length)..];
     }
     Deliver();

@@ -24,12 +24,15 @@ export function comment(text: string, indent: string): string {
     : "";
 }
 
-/** An optional parameter's type is nullable. */
-export const paramType = (p: Param): TypeRef =>
-  p.optional ? { kind: "optional", of: p.type } : p.type;
-
-export function param(p: Param): string {
-  return `${typeName(paramType(p))} ${local(p.name)}${p.optional ? " = null" : ""}`;
+/** Parameters: an optional one before a required one gets no default, which C# allows only at the end. */
+export function params(all: Param[]): string {
+  const lastRequired = all.findLastIndex((p) => !p.optional);
+  return all
+    .map(
+      (p, i) =>
+        `${typeName(p.type)} ${local(p.name)}${p.optional && i > lastRequired ? " = null" : ""}`,
+    )
+    .join(", ");
 }
 
 /** A call's arguments as the JSON array the core reads. */
@@ -37,7 +40,8 @@ export function args(params: Param[]): string {
   return `Engine.Arguments(${params.map((p) => `Encode(${local(p.name)})`).join(", ")})`;
 }
 
-export function typeName(type: TypeRef): string {
+/** A type as C# writes it. full names a named type where a nested one of the same name would hide it. */
+export function typeName(type: TypeRef, full = (name: string) => name): string {
   switch (type.kind) {
     case "string":
       return "string";
@@ -48,13 +52,13 @@ export function typeName(type: TypeRef): string {
     case "boolean":
       return "bool";
     case "array":
-      return `List<${typeName(type.of)}>`;
+      return `List<${typeName(type.of, full)}>`;
     case "map":
-      return `Dictionary<string, ${typeName(type.of)}>`;
+      return `Dictionary<string, ${typeName(type.of, full)}>`;
     case "optional":
-      return `${typeName(type.of)}?`;
+      return `${typeName(type.of, full)}?`;
     case "named":
-      return type.name;
+      return full(type.name);
   }
 }
 

@@ -20,6 +20,7 @@ internal sealed partial class IO(Engine engine, int generation)
   {
     foreach (var timer in timers.Values) timer.Dispose();
     foreach (var connection in sockets.Values) connection.Socket.Abort();
+    ForgetCommands(null);
     foreach (var database in databases.Values) database.Dispose();
     timers.Clear();
     sockets.Clear();
@@ -42,7 +43,10 @@ internal sealed partial class IO(Engine engine, int generation)
         case "websocket.close": CloseSocket(message); break;
         case "sqlite.open" or "sqlite.exec" or "sqlite.run" or "sqlite.all" or "sqlite.close": Sqlite(id, message); break;
         case "secret.get" or "secret.set" or "secret.delete": Secret(id, message); break;
-        case "kv.get" or "kv.set" or "kv.delete": KeyValue(id, message); break;
+        case "kv.get" or "kv.set" or "kv.delete" or "kv.keys": KeyValue(id, message); break;
+        case "file.read" or "file.write" or "file.list" or "file.delete": AppFiles(id, message); break;
+        case "crypto.digest" or "crypto.hmac" or "crypto.encrypt" or "crypto.decrypt" or "crypto.pbkdf2" or "crypto.generate"
+          or "crypto.sign" or "crypto.verify" or "crypto.derive": Crypto(id, message); break;
         case "log": engine.Log(message.Level ?? "info", message.Message ?? ""); break;
         default: Refuse(id, "invalid", $"The host has no handler for {message.Op}"); break;
       }

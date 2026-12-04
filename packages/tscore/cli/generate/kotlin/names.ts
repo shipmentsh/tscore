@@ -8,8 +8,11 @@ const keywords = new Set(
 /** A name as Kotlin writes it: a keyword goes in backticks. */
 export const name = (text: string) => (keywords.has(text) ? `\`${text}\`` : text);
 
+// Docs as KDoc. Kotlin nests block comments, so an opening one in the text would swallow the rest of the file, and a
+// closing one would end the doc early.
 export function comment(text: string, indent: string): string {
-  return text ? `${indent}/** ${text.split("\n").join(`\n${indent} * `)} */\n` : "";
+  const safe = text.replaceAll("*/", "*&#47;").replaceAll("/*", "&#47;*");
+  return safe ? `${indent}/** ${safe.split("\n").join(`\n${indent} * `)} */\n` : "";
 }
 
 /** A string literal, with $ kept from templating. */
@@ -24,7 +27,8 @@ export function args(params: Param[]): string {
   return `Engine.arguments(${params.map((p) => `Engine.encode(${name(p.name)})`).join(", ")})`;
 }
 
-export function typeName(type: TypeRef): string {
+/** A type as Kotlin writes it. full names a named type where a nested one of the same name would hide it. */
+export function typeName(type: TypeRef, full = (name: string) => name): string {
   switch (type.kind) {
     case "string":
       return "String";
@@ -35,13 +39,13 @@ export function typeName(type: TypeRef): string {
     case "boolean":
       return "Boolean";
     case "array":
-      return `kotlin.collections.List<${typeName(type.of)}>`;
+      return `kotlin.collections.List<${typeName(type.of, full)}>`;
     case "map":
-      return `kotlin.collections.Map<String, ${typeName(type.of)}>`;
+      return `kotlin.collections.Map<String, ${typeName(type.of, full)}>`;
     case "optional":
-      return `${typeName(type.of)}?`;
+      return `${typeName(type.of, full)}?`;
     case "named":
-      return type.name;
+      return full(type.name);
   }
 }
 

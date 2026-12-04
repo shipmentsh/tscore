@@ -1,6 +1,7 @@
 //! The core's I/O. Requests arrive on the core's thread: SQLite and files are handled there, network and secrets on
 //! GLib's main loop. Answers go back through the engine's inbox.
 
+mod crypto;
 mod fetch;
 mod files;
 mod grants;
@@ -17,6 +18,8 @@ use std::sync::Mutex;
 
 use crate::engine::{Engine, Outgoing};
 
+pub(crate) use crypto::Jwk;
+use files::app_path;
 pub(crate) use files::write_atomically;
 pub(crate) use grants::Grants;
 pub use handlers::Handlers;
@@ -45,7 +48,9 @@ impl Engine {
             "websocket.close" => self.on_socket(message.socket, move |socket| socket.close(message.code.unwrap_or(1000), message.reason.as_deref())),
             "sqlite.open" | "sqlite.exec" | "sqlite.run" | "sqlite.all" | "sqlite.close" => self.sqlite(message),
             "secret.get" | "secret.set" | "secret.delete" => self.secret(message),
-            "kv.get" | "kv.set" | "kv.delete" => self.key_value(&message),
+            "kv.get" | "kv.set" | "kv.delete" | "kv.keys" => self.key_value(&message),
+            "file.read" | "file.write" | "file.list" | "file.delete" => self.file(&message),
+            "crypto.digest" | "crypto.hmac" | "crypto.encrypt" | "crypto.decrypt" | "crypto.pbkdf2" | "crypto.generate" | "crypto.sign" | "crypto.verify" | "crypto.derive" => self.crypto(message),
             "log" => self.log(message.level.as_deref().unwrap_or("info"), message.message.as_deref().unwrap_or("")),
             op => self.refuse(id, "invalid", &format!("The host has no handler for {op}")),
         }
@@ -72,12 +77,17 @@ impl Engine {
     /// The request's URL, checked and granted, for fetch and WebSocket; refused otherwise.
     fn granted_url(&self, kind: &str, message: &mut Outgoing) -> Option<String> {
         let given = message.url.take().unwrap_or_default();
-        let Ok(address) = glib::Uri::parse(&given, glib::UriFlags::ENCODED).map(|uri| uri.to_str().to_string()) else {
-            self.refuse(message.id, "invalid", &format!("{given} isn't a URL"));
+        self.checked_url(message.id, kind, &given)
+    }
+
+    /// A URL checked and granted, for a request or a redirect it follows; refused otherwise.
+    fn checked_url(&self, id: i64, kind: &str, given: &str) -> Option<String> {
+        let Ok(address) = glib::Uri::parse(given, glib::UriFlags::ENCODED).map(|uri| uri.to_str().to_string()) else {
+            self.refuse(id, "invalid", &format!("{given} isn't a URL"));
             return None;
         };
         if !self.shared.grants.allows_url(kind, &address) {
-            self.refuse_grant(message.id, kind, &origin(&address));
+            self.refuse_grant(id, kind, &origin(&address));
             return None;
         }
         Some(address)

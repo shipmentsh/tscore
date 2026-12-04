@@ -3,7 +3,7 @@ import { relative } from "node:path";
 import { BuildError } from "../../errors.ts";
 import { importPath } from "../../files.ts";
 import type { Surface, TypeRef } from "../../surface/types.ts";
-import { ts } from "../../syntax.ts";
+import { isExportDeclaration, position, ts } from "../../syntax.ts";
 import type { Project } from "../project.ts";
 
 const typeDeclarations = new Set([
@@ -23,12 +23,11 @@ export function nativeImports(
   for (const name of namesOf(surface)) {
     const file = surface.where[name];
     if (!file) continue;
-    if (!isExported(project, file, name))
+    const declaration = declarationOf(project, file, name);
+    if (!isExported(declaration, name))
       throw new BuildError([
         {
-          file,
-          line: 1,
-          column: 1,
+          ...(declaration ? position(declaration) : { file, line: 1, column: 1 }),
           message: `export ${name}: the native interface's forwarders import it`,
           id: "native-export",
         },
@@ -63,14 +62,27 @@ function namesOf(surface: Surface): Set<string> {
   return names;
 }
 
-function isExported(project: Project, file: string, name: string): boolean {
-  const declaration = project.program.getSourceFile(file);
-  return Boolean(
-    declaration?.statements.nodes.some(
+function declarationOf(project: Project, file: string, name: string): ts.Statement | undefined {
+  return project.program
+    .getSourceFile(file)
+    ?.statements.nodes.find(
       (statement) =>
         typeDeclarations.has(statement.kind) &&
-        (statement as { name?: ts.Identifier }).name?.text === name &&
-        ts.getCombinedModifierFlags(statement) & ts.ModifierFlags.Export,
-    ),
+        (statement as { name?: ts.Identifier }).name?.text === name,
+    );
+}
+
+/** Exported where it's declared, or by an export { name } in its file. */
+function isExported(declaration: ts.Statement | undefined, name: string): boolean {
+  if (!declaration) return false;
+  if (ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Export) return true;
+  return ts.getSourceFileOfNode(declaration).statements.nodes.some(
+    (statement) =>
+      isExportDeclaration(statement) &&
+      !statement.moduleSpecifier &&
+      statement.exportClause?.kind === ts.SyntaxKind.NamedExports &&
+      (statement.exportClause as ts.NamedExports).elements.nodes.some(
+        (element) => element.name.text === name && (element.propertyName ?? element.name).text === name,
+      ),
   );
 }

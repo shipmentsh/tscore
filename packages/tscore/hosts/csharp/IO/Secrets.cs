@@ -13,7 +13,7 @@ internal sealed partial class IO
     var name = message.Name ?? "";
     if (!Grants.Allows("secret.keep", name)) { Refuse(id, "refused", Grants.Missing("secret.keep", name)); return; }
     var vault = new PasswordVault();
-    var resource = $"tscore.{engine.Name}";
+    var resource = $"{App.Id}/tscore/{engine.Name}";
     var found = Stored(vault, resource, name);
     if (message.Op == "secret.get")
     {

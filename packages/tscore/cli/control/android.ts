@@ -48,7 +48,7 @@ export async function reloadAndroid(
     app.packageName,
     "sh",
     "-c",
-    `'mkdir -p files/tscore/reload && cd files/tscore/reload && rm -f *.so && cp ${staged} .'`,
+    `'mkdir -p files/tscore-reload && cd files/tscore-reload && rm -f *.so && cp ${staged} .'`,
   ]);
   await adbRun(device, ["shell", "rm", "-f", staged]);
   await ask({ reload: file });

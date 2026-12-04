@@ -1,5 +1,5 @@
 // The Android devices tscore dev opens apps on: an emulator it starts when none is connected, and each one's way back to it.
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -31,26 +31,36 @@ export function reachAndroid(name: string, port: number) {
   } catch {
     return;
   }
-  const child = spawn(command, ["track-devices"], { stdio: ["ignore", "pipe", "ignore"] });
-  process.on("exit", () => child.kill());
-  child.on("error", () => {});
-  let reached = new Set<string>();
-  let received = "";
+  let child: ChildProcess | undefined;
+  let stopping = false;
+  process.on("exit", () => {
+    stopping = true;
+    child?.kill();
+  });
   const reach = (device: string) =>
     void run([command, "-s", device, "reverse", `localabstract:tscore-dev-${name}`, `tcp:${port}`]);
-  // Each change is the whole list, after its length in hex.
-  function read(data: string) {
-    received += data;
-    while (received.length >= 4) {
-      const end = 4 + Number.parseInt(received.slice(0, 4), 16);
-      if (received.length < end) break;
-      const now = new Set(devicesIn(received.slice(4, end)));
-      received = received.slice(end);
-      for (const device of now) if (!reached.has(device)) reach(device);
-      reached = now;
+  // adb's server drops every reverse when it restarts, which ends track-devices: track again, reaching each device anew.
+  function track() {
+    let reached = new Set<string>();
+    let received = "";
+    // Each change is the whole list, after its length in hex.
+    function read(data: string) {
+      received += data;
+      while (received.length >= 4) {
+        const end = 4 + Number.parseInt(received.slice(0, 4), 16);
+        if (received.length < end) break;
+        const now = new Set(devicesIn(received.slice(4, end)));
+        received = received.slice(end);
+        for (const device of now) if (!reached.has(device)) reach(device);
+        reached = now;
+      }
     }
+    child = spawn(command, ["track-devices"], { stdio: ["ignore", "pipe", "ignore"] });
+    child.on("error", () => {});
+    child.on("close", () => void (stopping || setTimeout(track, 2000).unref()));
+    child.stdout!.setEncoding("utf8").on("data", read);
   }
-  child.stdout.setEncoding("utf8").on("data", read);
+  track();
 }
 
 /** Starts the last emulator Android Studio made, and waits for it to boot. */

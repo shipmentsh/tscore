@@ -21,3 +21,6 @@ export class ToolError extends Error {
 export function fail(message: string, id = "build"): never {
   throw new ToolError(message, id);
 }
+
+export const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);

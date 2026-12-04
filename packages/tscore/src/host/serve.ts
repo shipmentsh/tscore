@@ -46,7 +46,19 @@ export const models = new Map<number, Model>();
 export const openers = new Map<string, (id: number, args: string) => void>();
 export const restorers = new Map<string, (json: string) => void>();
 export const tasks = new Map<string, () => Promise<void>>();
-let onSystem: ((active: boolean | null, online: boolean | null) => void) | null = null;
+/** What the host says about the device. It sends only what changed. */
+export type SystemNews = {
+  active?: boolean;
+  online?: boolean;
+  platform?: string;
+  appVersion?: string;
+  locale?: string;
+  timeZone?: string;
+};
+
+let onSystem: ((news: SystemNews) => void) | null = null;
+// What the host said before the core listened: a host may send its platform as it starts.
+const early: SystemNews = {};
 
 function served(run: Call, mode: Calls, replay: boolean): Served {
   return {
@@ -96,10 +108,9 @@ export function serveRestore(name: string, restore: (json: string) => void): voi
   restorers.set(name, restore);
 }
 
-export function serveSystem(
-  handle: (active: boolean | null, online: boolean | null) => void,
-): void {
+export function serveSystem(handle: (news: SystemNews) => void): void {
   onSystem = handle;
+  handle(early);
 }
 
 export function serveBackground(name: string, run: () => Promise<void>): void {
@@ -107,6 +118,7 @@ export function serveBackground(name: string, run: () => Promise<void>): void {
 }
 
 /** Passes the device's news to the core, once it listens. */
-export function systemChanged(active: boolean | null, online: boolean | null): void {
-  if (onSystem !== null) onSystem(active, online);
+export function systemChanged(news: SystemNews): void {
+  if (onSystem !== null) onSystem(news);
+  else Object.assign(early, news);
 }

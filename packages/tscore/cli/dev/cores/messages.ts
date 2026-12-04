@@ -17,7 +17,12 @@ export type CoresStart = {
 
 export type ToCores =
   | { type: "bundle"; id: number; started: number }
-  | { type: "api"; parts: Record<string, string>; budgets: Record<string, number> }
+  | {
+      type: "api";
+      parts: Record<string, string>;
+      budgets: Record<string, number>;
+      ports: number[];
+    }
   /** What to swap in this app, now or when it connects again. One with `all` has what every swap before it had. */
   | { type: "swap"; into: string; line: string; all: boolean; started: number }
   /** This app was built again, so what it was swapping is in it. */
@@ -59,6 +64,6 @@ export type CoreOutput =
   | { failed: string };
 
 /** What tscore state and tscore call send: a call for the core of the app that connected last, on Android or not. */
-export type Ask = { call: string; args: string; model: number; android: boolean };
+export type Ask = { call: string; args: string; model: number; android: boolean; token: string };
 /** The answer to a call, from tscore dev or the app. */
 export type Reply = { ok: boolean; value?: string; code?: string; message?: string };

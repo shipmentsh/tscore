@@ -29,6 +29,8 @@ export class NodeHost {
     this.options = options;
     this.receive = options.receive ?? receive;
     this.io = new IO(this, options, this.receive);
+    const { locale, timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    this.system({ platform: "node", locale, timeZone });
   }
 
   /** Calls an exported function with its arguments, as the Swift or Kotlin API would. */
@@ -37,7 +39,14 @@ export class NodeHost {
   }
 
   /** Tells the core what the device says: whether the app is active, and whether there's a network. */
-  system(news: { active?: boolean; online?: boolean }): void {
+  system(news: {
+    active?: boolean;
+    online?: boolean;
+    platform?: string;
+    appVersion?: string;
+    locale?: string;
+    timeZone?: string;
+  }): void {
     this.receive(JSON.stringify({ id: -1, ...news }));
   }
 

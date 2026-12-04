@@ -10,7 +10,7 @@ import { generate } from "./commands/generate.ts";
 import { setup } from "./commands/setup.ts";
 import { xcframework } from "./commands/xcframework.ts";
 import { xcode } from "./commands/xcode.ts";
-import { BuildError, fail, ToolError } from "./errors.ts";
+import { BuildError, fail, messageOf, ToolError } from "./errors.ts";
 
 const commands = { dev, check, build, generate, xcframework, xcode, cargo, state, call, setup };
 
@@ -25,7 +25,7 @@ async function main() {
 
 /** Prints what went wrong, as one JSON line with --json, and exits 1. */
 function report(error: unknown) {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = messageOf(error);
   if (json) {
     const problems =
       error instanceof BuildError

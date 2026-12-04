@@ -42,6 +42,8 @@ export const cores = {
   good: undefined as { bundle: string; build: number } | undefined,
   api: {} as Record<string, string>,
   budgets: {} as Record<string, number>,
+  /** The localhost ports the core's grants name: the only ones a phone may reach. */
+  ports: [] as number[],
   connections: new Set<Connection>(),
   /** Cores already running, for the apps about to connect. */
   spares: [] as Core[],
@@ -59,6 +61,6 @@ export const tell = (message: FromCores) => parentPort!.postMessage(message);
 /** Straight to the terminal: the main thread may be checking. */
 export const print = (text: string) => void writeSync(1, `${text}\n`);
 
-export const label = (app: App) => `${app.device || app.platform}`;
+export const label = (app: App) => app.device || app.platform;
 /** What a swap goes into: a Swift app's files, or an Android app's package. */
 export const intoOf = (app: App) => app.resources ?? app.app;

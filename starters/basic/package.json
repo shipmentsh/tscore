@@ -4,18 +4,15 @@
   "type": "module",
   "scripts": {
     "dev": "tscore dev",
-    "server": "node server.ts",
     "check": "vp check",
     "test": "vp test"
   },
   "dependencies": {
-    "tscore": "npm:@appfoundation/tscore@^0.1.0"
+    "tscore": "npm:@shipmentsh/tscore@^0.1.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
-    "@types/ws": "^8.18.2",
-    "vite-plus": "^1.8.0",
-    "ws": "^8.23.0"
+    "vite-plus": "^1.8.0"
   },
   "engines": {
     "node": ">=24"

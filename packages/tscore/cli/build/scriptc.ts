@@ -4,7 +4,7 @@ import { delimiter, join, resolve } from "node:path";
 
 import { fail } from "../errors.ts";
 import { run } from "../tools.ts";
-import type { Target } from "./targets.ts";
+import { windowsArch, type Target } from "./targets.ts";
 
 /** Where tscore setup builds the pinned, patched scriptc. */
 export const installedScriptc = join(homedir(), ".tscore", "scriptc-0.5.0");
@@ -14,6 +14,8 @@ export const scriptcTargets: Partial<Record<Target, string>> = {
   ios: "aarch64-apple-ios",
   "ios-simulator": "aarch64-apple-ios-simulator",
   android: "aarch64-linux-android",
+  // scriptc runs on x64 Windows only, emulated on ARM64 Windows.
+  ...(windowsArch === "arm64" && { windows: "aarch64-pc-windows-msvc" }),
 };
 
 /** The runtime pack scriptc links into each target's core. */
@@ -22,7 +24,7 @@ export const runtimes: Record<Target, string> = {
   ios: "ios-arm64",
   "ios-simulator": "ios-simulator-arm64",
   android: "android-arm64",
-  windows: "win32-x64-msvc",
+  windows: `win32-${windowsArch}-msvc`,
   linux: `linux-${process.arch}-gnu`,
 };
 

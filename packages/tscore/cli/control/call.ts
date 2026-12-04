@@ -7,6 +7,7 @@ import { controlPort, reloadFolder, runningDev } from "../dev/reach.ts";
 import { fail } from "../errors.ts";
 import { appOnAndroid } from "./android.ts";
 import { exchange } from "./exchange.ts";
+import { controlToken } from "./token.ts";
 
 /** Calls the core of the running debug app: in tscore dev when that runs it, else in the app itself, on the Mac or a
  * simulator, or with android on a device adb sees. Returns its JSON. */
@@ -17,10 +18,14 @@ export async function callApp(
   model: number,
   android: boolean,
 ): Promise<string> {
-  const line = `${JSON.stringify({ call, args, model })}\n`;
+  const token = controlToken(project);
+  const line = `${JSON.stringify({ call, args, model, token })}\n`;
   const dev = runningDev(project);
   const text = dev
-    ? await exchange(dev.port, `${JSON.stringify({ ask: { call, args, model, android } })}\n`)
+    ? await exchange(
+        dev.port,
+        `${JSON.stringify({ ask: { call, args, model, android, token } })}\n`,
+      )
     : await callInApp(project, line, android);
   const reply = JSON.parse(text) as Reply;
   if (!reply.ok) fail(`${call} failed as ${reply.code}: ${reply.message}`, "app");

@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-  namespace = "app.foundation.tscore"
+  namespace = "sh.shipment.tscore"
   compileSdk = 37
   defaultConfig {
     minSdk = 26
@@ -25,13 +25,13 @@ dependencies {
   implementation("androidx.lifecycle:lifecycle-process:2.11.1")
 }
 
-/** The AAR on Maven, app.foundation:tscore, for apps that don't take the host from node_modules. */
+/** The AAR for Maven, sh.shipment:tscore, at the npm package's version, for apps that don't take the host from node_modules. */
 publishing {
   publications {
     register<MavenPublication>("release") {
-      groupId = "app.foundation"
+      groupId = "sh.shipment"
       artifactId = "tscore"
-      version = "0.1.0"
+      version = (groovy.json.JsonSlurper().parse(file("../../package.json")) as Map<*, *>)["version"] as String
       afterEvaluate { from(components["release"]) }
     }
   }

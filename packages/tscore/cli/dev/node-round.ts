@@ -14,7 +14,8 @@ import { runTests } from "./tests.ts";
  * for neither this check nor its tests; a save that changes the entry bundles once more.
  */
 export function nodeRound(cores: Cores): Round {
-  let compiling: Promise<void> | undefined;
+  let compiling = Promise.resolve();
+  let saves = 0;
   let told = false;
   let warned = "";
   let bundled = false;
@@ -29,7 +30,12 @@ export function nodeRound(cores: Cores): Round {
     if (writeDevStage(project, surface) || !bundled) cores.bundle(started);
     bundled = true;
     cores.checked(true);
-    cores.post({ type: "api", parts: apiParts(surface), budgets: budgetsOf(surface) });
+    cores.post({
+      type: "api",
+      parts: apiParts(surface),
+      budgets: budgetsOf(surface),
+      ports: localPorts(surface.grants.map((grant) => grant.text)),
+    });
     await runTests(project, surface);
     if (!hasScriptc()) {
       if (!told)
@@ -37,16 +43,17 @@ export function nodeRound(cores: Cores): Round {
       told = true;
       return;
     }
-    // What scriptc refuses shows here, some seconds after the save, and holds nothing up.
-    if (compiling) return;
-    const after = checkCompiles(project, surface)
-      .then((warnings) => {
-        const text = shownWarnings(warnings);
+    // What scriptc refuses shows here, some seconds after the save, and holds nothing up. Saves during a compile wait,
+    // and only the last of them compiles next.
+    const mine = ++saves;
+    const after = compiling
+      .then(async () => {
+        if (mine !== saves) return;
+        const text = shownWarnings(await checkCompiles(project, surface));
         if (text !== "" && text !== warned) console.error(text);
         warned = text;
       })
-      .catch((error: Error) => console.error(`As native code: ${error.message}`))
-      .finally(() => (compiling = undefined));
+      .catch((error: Error) => console.error(`As native code: ${error.message}`));
     compiling = after;
     return { after };
   };
@@ -67,4 +74,19 @@ function shownWarnings(warnings: Problem[]): string {
       ? [`${others} warning${others > 1 ? "s" : ""} in packages: tscore check lists them`]
       : []),
   ].join("\n");
+}
+
+/** The ports on this computer the core's grants reach, which a plugged-in phone may then reach too. */
+function localPorts(grants: string[]): number[] {
+  const ports: number[] = [];
+  for (const grant of grants) {
+    try {
+      const url = new URL(grant.slice(grant.indexOf(" ") + 1));
+      if (url.hostname !== "localhost" && url.hostname !== "127.0.0.1") continue;
+      ports.push(
+        Number(url.port || (url.protocol === "https:" || url.protocol === "wss:" ? 443 : 80)),
+      );
+    } catch {}
+  }
+  return ports;
 }

@@ -14,13 +14,16 @@ export function stubbed(
     const message = stub.message ?? `${stub.fail} (stubbed for ${prefix})`;
     return { ok: false, value: JSON.stringify({ code: stub.fail, message }) };
   }
-  const body = stub.body ?? (stub.json === undefined ? "" : JSON.stringify(stub.json));
+  const body =
+    stub.bytes !== undefined
+      ? { bytes: Buffer.from(stub.bytes).toString("base64") }
+      : { body: stub.body ?? (stub.json === undefined ? "" : JSON.stringify(stub.json)) };
   const headers = Object.entries(
     stub.headers ?? (stub.json === undefined ? {} : { "content-type": "application/json" }),
   );
   return {
     ok: true,
-    value: JSON.stringify({ status: stub.status ?? 200, statusText: "", url, headers, body }),
+    value: JSON.stringify({ status: stub.status ?? 200, statusText: "", url, headers, ...body }),
   };
 }
 
@@ -29,14 +32,24 @@ export async function fromNetwork(url: string, message: CoreMessage): Promise<st
   const response = await fetch(url, {
     method: message.method,
     headers: message.headers,
-    body: message.body ?? undefined,
+    body:
+      message.bytes !== undefined
+        ? Buffer.from(message.bytes, "base64")
+        : (message.body ?? undefined),
   });
+  const bytes = Buffer.from(await response.arrayBuffer());
+  let body: { body: string } | { bytes: string };
+  try {
+    body = { body: new TextDecoder("utf-8", { fatal: true }).decode(bytes) };
+  } catch {
+    body = { bytes: bytes.toString("base64") };
+  }
   return JSON.stringify({
     status: response.status,
     statusText: response.statusText,
     url: response.url,
     headers: [...response.headers],
-    body: await response.text(),
+    ...body,
   });
 }
 

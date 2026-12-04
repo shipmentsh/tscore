@@ -3,8 +3,8 @@ package dev.tscore.kitchen
 import android.app.Activity
 import android.os.Bundle
 import android.util.Log
-import app.foundation.tscore.CoreError
-import app.foundation.tscore.Handlers
+import sh.shipment.tscore.CoreError
+import sh.shipment.tscore.Handlers
 import java.io.File
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.MainScope
@@ -92,6 +92,15 @@ class CheckActivity : Activity() {
     val cached = core.cached()
     check(cached == "1 1 2 retried 7 collected") { "TanStack Query answered $cached" }
     say("ok: TanStack Query caches, invalidates, retries, observes and collects")
+    val stored = core.storage()
+    check(stored == """a b,theme/dark,é% | {"a b":"2","missing":null} | null | 0 | 0.1.254.255 2 4 | 255.216.0.128 | hello again | a,note.txt | null | note.txt | 0 | refused""") { "storage answered $stored" }
+    say("ok: kv keys, blobs and files")
+    val crypto = core.cryptography()
+    check(crypto == "sha ok ok ok ok | hmac ok true false 128 | gcm ok hello OperationError | pbkdf2 ok | hkdf ok AES-GCM | ecdsa true true false true ok ok | ecdh ok ok true | ed25519 ok true true ok | x25519 ok | rsa ok true true true") { "crypto.subtle answered $crypto" }
+    say("ok: crypto.subtle matches the known answers")
+    val platform = core.platform()
+    check(platform == "android told") { "platform answered $platform" }
+    say("ok: the core heard the platform, locale and time zone")
 
     core.runBackground("sync", 2.seconds)
     until("a background task ran") { core.notes.value.lastOrNull()?.title == "from the background" }

@@ -91,11 +91,17 @@ async function writeBundle(file: string) {
 /** Each app's next core starts before its last one stops. A core that fails to start leaves the running ones alone. */
 async function startBundle(bundle: string, number: number, started: number) {
   const current = [...cores.connections].filter((connection) => !connection.outdated);
-  const fresh = await Promise.all(
+  const starts = await Promise.allSettled(
     Array.from({ length: Math.max(1, current.length + cores.early.length) }, () =>
       startCore(bundle, number),
     ),
   );
+  const fresh = starts.flatMap((start) => (start.status === "fulfilled" ? [start.value] : []));
+  const failed = starts.find((start) => start.status === "rejected");
+  if (failed) {
+    for (const core of fresh) void core.worker.terminate();
+    throw failed.reason;
+  }
   for (const spare of cores.spares.splice(0)) void spare.worker.terminate();
   cores.spares.push(...fresh);
   cores.good = { bundle, build: number };

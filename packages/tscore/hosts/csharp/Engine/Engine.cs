@@ -81,9 +81,11 @@ public sealed partial class Engine(string name, IEnumerable<string> grants, Hand
     {
       foreach (var (key, value) in keeper.Kept) core(ValueKind.State, key, value, 0);
     }
+    PostDevice();
     run();
     watchdog = new Timer(_ => FailStuckCalls(), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
     WatchNetwork();
+    WatchTimeZone();
   }
 
   /// <summary>Answers the core that asked: after a dev reload, the old core's I/O and native calls go nowhere. More answers may follow when more is true.</summary>

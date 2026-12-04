@@ -52,7 +52,7 @@ async function files() {
   const git = spawn("git", ["ls-files", "-co", "--exclude-standard", "-z"], { cwd: root });
   let out = "";
   git.stdout.setEncoding("utf8").on("data", (chunk: string) => (out += chunk));
-  await once(git, "exit");
+  await once(git, "close");
   return out.split("\0").filter((file) => file && existsSync(join(root, file)));
 }
 

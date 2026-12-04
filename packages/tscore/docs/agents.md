@@ -6,7 +6,7 @@ The full reference behind the README, for agents that write an app on TScore. Re
 
 - The core is `core/index.ts` and what it imports. Its exports are the API the native apps get.
 - Never edit generated code. Xcode writes the Swift API into `apple/Generated`, Gradle the Kotlin API into the module's build folder, MSBuild the C# API into `obj/`, and `build.rs` the Rust API into `OUT_DIR`. Each regenerates on build.
-- After changing the core, run `npx tscore check`. Fix every problem it shows; each has an id and a `.ts` line. `--json` prints them and the API.
+- After changing the core, run `npx tscore check` (after `npx tscore setup` once per machine, which gets the compiler). Fix every problem it shows; each has an id and a `.ts` line. `--json` prints them and the API.
 - Every network request, database and secret needs a grant (see below), or the host refuses it.
 - Numbers are `Double` outside the web unless marked `/** @int */`.
 - Tests are `core/*.test.ts`, run with `npm test` (Vitest).
@@ -24,12 +24,20 @@ From `tscore`:
 | `action(fn, { calls, replay })`              | Wraps an exported function. `calls`: `"latest"` (the default) cancels the call before, `"queue"` runs one at a time, `"parallel"` runs all. `replay` calls it again with its last arguments after a dev reload, for calls the app makes once, such as opening a connection. |
 | `native<T>("name")`                          | An interface the app implements natively. Methods returning `Promise` are calls, `void` are notices, `Stream<T>` are streams.                                             |
 | `background("name", fn)`                     | Work the app runs from `BGTaskScheduler` or `WorkManager` through `runBackground(name, within)`.                                                                           |
-| `system.active`, `system.online`             | States the host sets: whether the app is in the foreground, and whether the device has a network.                                                                         |
+| `system.active`, `system.online`             | States the host sets: whether the app is in the foreground, and whether the device has a network. On Windows and Linux the app tells it with `SetActive` or `set_active` from its window's visibility, as the starters do. |
+| `system.platform`, `appVersion`, `locale`, `timeZone` | Set by the host as the core starts: `ios`, `android`, `web` and so on; the app's version (on the web, `VITE_APP_VERSION` from the web app's Vite config); a BCP 47 locale; an IANA time zone.                                      |
 | `scheduler.yield()`                          | Lets waiting calls run between the steps of long work.                                                                                                                      |
 | `CoreError`                                  | What a failed call throws, with a `code` such as `refused`, `cancelled`, `offline` or `timeout`.                                                                           |
 | `export const budgets = { fn: ms }`          | How long one turn of a function may take, up to 10 s, before the host logs a warning. Others get 100 ms. Split longer work with `scheduler.yield()`.                       |
 
-From `tscore/native`: `sqlite.open(path)` with `exec`, `run`, `get`, `all` and `close`; `secrets` with `get`, `set` and `delete` (Keychain, Keystore, Credential Locker, Secret Service); and `kv` with the same three.
+From `tscore/native`, each on every platform, the web included:
+
+- `sqlite.open(path)` with `exec`, `run`, `get`, `all` and `close`. Values are strings, numbers, `null` and `Uint8Array` blobs. `db.onChange(listener)` runs the listener once per turn after writes to that database, the core's own and, on the web, other tabs', and returns a function that stops it: read again there, so every write updates the state that shows it.
+- `kv`, small strings with AsyncStorage's names: `getItem`, `setItem`, `removeItem`, `getMany`, `setMany`, `removeMany`, `getAllKeys`, `clear`.
+- `secrets` with `get`, `set` and `delete` (Keychain, Keystore, Credential Locker, Secret Service; on the web, encrypted under a key the page can't read out).
+- `files` with `read` (`Uint8Array`), `readText`, `write`, `list` and `delete`, at `app:/` paths.
+
+`fetch` sends and reads bytes too: a `Uint8Array` body, and `response.bytes()` or `arrayBuffer()`.
 
 A function exported that returns an object of states, inputs, events and functions is a screen model: the UI opens one per screen, and it's released with the screen.
 
@@ -41,6 +49,7 @@ export const grants = [
   "net.websocket wss://api.example.com/live",
   "sqlite.open app:/data/app.db",
   "secret.keep token",
+  "files.keep app:/photos",
   "net.fetch http://localhost:3000", // development
 ];
 ```
@@ -69,6 +78,10 @@ The core's class is named from `package.json`'s `name`: `notes` is `NotesCore`, 
 
 Swift calls are `async throws`, Kotlin's and C#'s throw `CoreError`, and Rust's return `Result<_, CoreError>`. A call replaced by a newer `"latest"` one fails as `cancelled`, and isn't a failure in its status.
 
+## Web
+
+A page imports the core and reads it with `useValue` from `tscore/react`, in `"use client"` components; it calls the core's functions directly. `tscore/native` works there too: `kv` and `secrets` in IndexedDB, SQLite (`@sqlite.org/sqlite-wasm` on OPFS) and `files` in a worker that one tab owns and the others share; a transaction one tab begins holds its database until it ends, or until the tab closes, which rolls it back. `keep` saves values in `localStorage` once `tscore()` from `tscore/vite` is in the app's Vite plugins. Grants aren't checked on the web, where anything on the page can reach the same storage, and `fetch` needs CORS from the server it calls. During server rendering, storage waits for the browser, so the page renders each value's initial value. `secrets` are encrypted at rest but readable by any script on the page: keep sign-in in an HttpOnly cookie on the web.
+
 ## Testing
 
 From `tscore/testing`, in Vitest:
@@ -80,7 +93,7 @@ From `tscore/testing`, in Vitest:
 
 ## What compiles
 
-Most TypeScript, `any` and `unknown` included, as values checked when they're used. Not `Proxy` traps, `eval` or `new Function`, and not a few forms scriptc can't compile yet. `crypto.subtle` doesn't work yet. `tscore check` shows each one at its line with what to write instead, in the core and its packages.
+Most TypeScript, `any` and `unknown` included, as values checked when they're used. Not `Proxy` traps, `eval` or `new Function`, and not a few forms scriptc can't compile yet. `crypto.subtle` runs on the platform's own crypto, with SHA-1 and SHA-2, HMAC, AES-GCM, PBKDF2, HKDF, ECDSA and ECDH on P-256 and P-384, Ed25519, X25519, RSASSA-PKCS1-v1_5 and RSA-PSS, and keys in `raw`, `spki`, `pkcs8` and `jwk`; anything else throws `NotSupportedError`, as Ed25519 does on Windows, Ed25519 and X25519 do before Android 13, and RSA-PSS does with a salt length other than the hash's on Apple platforms and Windows. `tscore check` shows each one at its line with what to write instead, in the core and its packages.
 
 npm packages compile in their browser builds, with `process` and `setImmediate` as browser bundlers give them. `process.env.NODE_ENV` is `development` in dev builds and `production` in release ones. Of 34 popular packages tried, 21 compile: zod, valibot, date-fns, dayjs, remeda, lodash-es, nanoid, uuid, semver, ms, dequal, mitt, eventemitter3, fuse.js, qs, marked, markdown-it, decimal.js, rxjs, @tanstack/query-core and lru-cache. Some hold forms that throw when reached; `tscore check` warns at each.
 
@@ -95,6 +108,6 @@ npm packages compile in their browser builds, with `process` and `setImmediate` 
 
 ## Debug
 
-- `tscore state [name]` shows what the running debug app's core holds; `tscore call <fn> [args]` calls it, with `args` as a JSON array. Add `--android` for an Android device.
+- `tscore state [name]` shows what the running debug app's core holds; `tscore call <fn> [args]` calls it, with `args` as a JSON array. Add `--android` for an Android device. Only debug builds of this project answer: they carry the token in `.tscore/control-token`, which a release build leaves out.
 - `CoreError`'s stack names the `.ts` line, and LLDB stops at breakpoints on `.ts` lines in the compiled core.
 - `tscore --help` lists every command and flag.

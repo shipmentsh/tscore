@@ -8,11 +8,21 @@ dependencies {
   compileOnly("org.ow2.asm:asm-commons:9.9")
 }
 
+/** The host the plugin adds from Maven has the npm package's version. */
+val written = tasks.register("tscoreVersion") {
+  val version = (groovy.json.JsonSlurper().parse(file("../../../package.json")) as Map<*, *>)["version"] as String
+  val folder = layout.buildDirectory.dir("version")
+  inputs.property("version", version)
+  outputs.dir(folder)
+  doLast { folder.get().file("tscore-version").asFile.writeText(version) }
+}
+sourceSets.main { resources.srcDir(written) }
+
 gradlePlugin {
   plugins {
     register("tscore") {
-      id = "app.foundation.tscore"
-      implementationClass = "app.foundation.tscore.gradle.TscorePlugin"
+      id = "sh.shipment.tscore"
+      implementationClass = "sh.shipment.tscore.gradle.TscorePlugin"
     }
   }
 }

@@ -6,7 +6,9 @@ const timers = new Set<number>();
 const intervals = new Map<number, number>();
 
 export function setTimeout(run: () => void, ms: number = 0): number {
-  const id = open(JSON.stringify({ op: "timer", ms: ms > 0 ? ms : 0 }), () => {
+  // As in browsers, a delay past 32 bits runs at once.
+  const delay = ms > 2147483647 ? 1 : ms > 0 ? ms : 0;
+  const id = open(JSON.stringify({ op: "timer", ms: delay }), () => {
     if (timers.delete(id)) run();
   });
   timers.add(id);

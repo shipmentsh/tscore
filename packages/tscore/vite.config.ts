@@ -20,9 +20,11 @@ export default defineConfig({
   },
   test: { include: ["test/*.test.ts"] },
   pack: {
-    entry: ["cli/index.ts", "cli/dev/cores/index.ts", "cli/dev/cores/worker.ts"],
+    entry: ["cli/index.ts", "cli/dev/cores/index.ts", "cli/dev/cores/worker.ts", "cli/vite.ts"],
     format: "esm",
     platform: "node",
     unbundle: true,
+    // The types are the .ts sources package.json points at.
+    dts: false,
   },
 });

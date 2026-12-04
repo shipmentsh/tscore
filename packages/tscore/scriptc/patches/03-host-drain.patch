@@ -14,7 +14,8 @@ dynamic-invoke unit names them strongly, since weak references to constructors n
 AbortSignal.timeout refuses with the timers. A promise executor's reject as a value links its build of scr_async.c, and
 process.nextTick, which a library without a drain refuses, queues for it. The sanitized library lane builds the same
 units. tests/harness/library-drain.test.ts runs a drain library from a C host, plain and under ASan. abi.drain_symbol
-is documented beside the other abi fields. Upstream candidate (scriptc#265).
+is documented beside the other abi fields. On Windows, scr_async.c's loop names scr_fs_renames_wait, which a library
+build leaves out, so libraries get a stub it never calls. Upstream candidate (scriptc#265).
 
 diff --git a/docs/content/docs/platforms.mdx b/docs/content/docs/platforms.mdx
 index 5be63b77..ffdc1fd8 100644
@@ -975,10 +976,9 @@ index 2ff4480a..e112135e 100644
    // A library whose program projects a record calls scr_record_source_get, so
    // its flavors must carry the same optional unit the executable flavors do
 diff --git a/packages/runtime/src/scr_async.c b/packages/runtime/src/scr_async.c
-index 3097c00f..98614892 100644
 --- a/packages/runtime/src/scr_async.c
 +++ b/packages/runtime/src/scr_async.c
-@@ -2738,6 +2738,20 @@ static void scr_track_rejection(ScrPromise *p) {
+@@ -2738,6 +2738,20 @@
    scr_maybe_unhandled[scr_nunhandled++] = scr_promise_retain(p);
  }
  
@@ -999,10 +999,35 @@ index 3097c00f..98614892 100644
  /* ── context switching (ASan-annotated) ───────────────────────────────── */
  
  #ifdef SCR_ASAN_FIBERS
-@@ -7069,20 +7083,6 @@ void scr_loop_hosted_settle_run(void) {
-   }
- }
+@@ -5700,6 +5714,10 @@
+ static bool scr_fs_renames_pending(void) { return scr_fs_rename_pending_count != 0; }
+ static int scr_fs_renames_pollfd(void) { return -1; }
+ static bool scr_fs_renames_can_wait(void) { return false; }
++#ifdef _WIN32
++/* Never called: the loop waits on renames only when they can wait. */
++static void scr_fs_renames_wait(double ms) { (void)ms; }
++#endif
+ static bool scr_fs_renames_promote(void) { return false; }
  
+ static bool scr_fs_renames_dispatch(void) {
+@@ -5741,7 +5759,10 @@
+ static int scr_fs_renames_pollfd(void) { return -1; }
+ static bool scr_fs_renames_can_wait(void) { return false; }
+ static bool scr_fs_renames_promote(void) { return false; }
++#ifdef _WIN32
++static void scr_fs_renames_wait(double ms) { (void)ms; }
+ #endif
++#endif
+ 
+ void scr_fs_rename_async(ScrStr *oldpath, ScrStr *newpath,
+                          ScrClosure *cb, ScrFsRenameFn fn) {
+@@ -7066,21 +7087,7 @@
+     scr_settle_jobs_cap = n;
+   } else {
+     free(jobs);
+-  }
+-}
+-
 -/* The rejections the runtime tracks that nobody observed yet; entries
 - * observed since they were tracked leave the ledger, as they leave it in
 - * a report. */
@@ -1012,15 +1037,13 @@ index 3097c00f..98614892 100644
 -    ScrPromise *p = scr_maybe_unhandled[i];
 -    if (p->state == SCR_PROM_REJECTED && !scr_prom_observed(p)) scr_maybe_unhandled[kept++] = p;
 -    else scr_promise_release(p);
--  }
+   }
 -  scr_nunhandled = kept;
 -  return kept > 0;
--}
--
+ }
+ 
  /* Runs the rest of Node's turn from inside a tick: the tick queue to
-  * exhaustion, the microtasks, and again while a tick is queued, then
-  * Node's decision about its own rejections (the bootstrap calls Node's
-@@ -7106,7 +7106,7 @@ static SCR_TL bool scr_hosted_deciding = false;
+@@ -7106,7 +7113,7 @@
   * them, the turn goes round once more, as Node's does after its own
   * listeners: what they queued belongs to this turn. */
  static void scr_hosted_deciding_tick(void) {
@@ -1029,7 +1052,7 @@ index 3097c00f..98614892 100644
      scr_drain_rejection_handled_or_uncaught();
      if (scr_report_unhandled_rejections()) {
        scr_discard_unhandled_rejections();
-@@ -7134,7 +7134,7 @@ void scr_loop_hosted_microtasks_done(void) {
+@@ -7134,7 +7141,7 @@
     * 'rejectionHandled' now, in this turn's tick phase. */
    scr_drain_rejection_handled_or_uncaught();
    if (scr_nunhandled == 0 || scr_hosted_deciding) return;
@@ -1038,7 +1061,7 @@ index 3097c00f..98614892 100644
    const ScrPromise *root = scr_loop_root;
    if (root != NULL && root->state == SCR_PROM_REJECTED && !scr_prom_observed(root) &&
        !root->top_level_handled) {
-@@ -7509,6 +7509,27 @@ bool scr_loop_drain_checkpoint(void) {
+@@ -7509,6 +7516,27 @@
    return scr_loop_run_checkpoint();
  }
  

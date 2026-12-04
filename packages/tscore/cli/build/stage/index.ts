@@ -2,7 +2,9 @@
 import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 
+import { BuildError } from "../../errors.ts";
 import { importPath, posix, write } from "../../files.ts";
+import { controlToken } from "../../control/token.ts";
 import { entryFile } from "../../generate/entry.ts";
 import { nativesFile } from "../../generate/forwarders.ts";
 import { nodeFile } from "../../generate/node.ts";
@@ -13,7 +15,7 @@ import type { Project } from "../project.ts";
 import { packageJson, tsconfig } from "./configs.ts";
 import { stagedFile } from "./core-file.ts";
 import { nativeImports } from "./native-imports.ts";
-import { sourcePackage, stagePackage } from "./packages.ts";
+import { sourcePackages, stagePackage } from "./packages.ts";
 
 /** What scriptc compiles: its files' text by path, the folders it links, and the core's own file behind each staged one. */
 export type Stage = {
@@ -71,18 +73,31 @@ export function stageOf(project: Project, surface: Surface, dev: boolean): Stage
   const staged: Stage = { dir, files: new Map(), links: new Map(), sources: new Map() };
   const checker = project.program.getTypeChecker();
   const natives = nativeCalls(project.program, checker);
-  const packages = new Set<string>();
+  const packageOf = sourcePackages(project.root);
   /** Each staged folder's source, for scriptc's profile. */
   const sources: Record<string, string> = {};
   for (const file of project.program.getSourceFiles()) {
     const path = relative(project.root, file.fileName);
-    if (file.isDeclarationFile || path.startsWith("..") || isAbsolute(path)) continue;
+    if (file.isDeclarationFile) continue;
+    if (path.startsWith("..") || isAbsolute(path)) {
+      if (project.program.isSourceFileFromExternalLibrary(file)) continue;
+      throw new BuildError([
+        {
+          file: file.fileName,
+          line: 1,
+          column: 1,
+          message: `the core reaches ${posix(path)}, outside ${project.root}: tscore compiles the core's files from its own folder; move it in, or make it a package the core depends on`,
+          id: "outside-root",
+        },
+      ]);
+    }
     if (path.startsWith(`node_modules${sep}`)) {
-      const pkg = sourcePackage(project.root, file.fileName);
+      const pkg = packageOf(file.fileName);
       if (!pkg) continue;
-      if (!packages.has(pkg)) stagePackage(project.root, staged, pkg);
-      packages.add(pkg);
-      sources[posix(pkg)] = posix(relative(dir, realpathSync(join(project.root, pkg))));
+      if (!(posix(pkg) in sources)) {
+        stagePackage(project.root, staged, pkg);
+        sources[posix(pkg)] = posix(relative(dir, realpathSync(join(project.root, pkg))));
+      }
     } else {
       const top = path.split(sep)[0]!;
       sources[posix(top)] = posix(join("..", "..", top));
@@ -94,10 +109,13 @@ export function stageOf(project: Project, surface: Surface, dev: boolean): Stage
   const entry = importPath(".", relative(project.root, project.entry));
   if (natives.length > 0)
     staged.files.set("natives.ts", nativesFile(surface, nativeImports(project, surface)));
-  staged.files.set("entry.ts", entryFile(surface, entry, dev));
+  staged.files.set(
+    "entry.ts",
+    entryFile(surface, entry, dev, dev ? controlToken(project) : null),
+  );
   staged.files.set("profile.json", JSON.stringify(profile(project.name, dev, sources), null, 2));
   staged.files.set("node.ts", nodeFile(dev));
   staged.files.set("package.json", packageJson(project.name));
-  staged.files.set("tsconfig.json", tsconfig(project.options));
+  staged.files.set("tsconfig.json", tsconfig(project.options, project.root));
   return staged;
 }

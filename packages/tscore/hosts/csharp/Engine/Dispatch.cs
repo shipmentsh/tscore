@@ -4,8 +4,8 @@ namespace TSCore;
 
 public sealed partial class Engine
 {
-  // On the core's thread, after a turn.
-  private void Handle(ReadOnlySpan<byte> bytes)
+  // On the core's thread, after a turn. mine is that thread's generation: a reload may have counted up already.
+  private void Handle(ReadOnlySpan<byte> bytes, int mine)
   {
     Outgoing message;
     try
@@ -37,10 +37,10 @@ public sealed partial class Engine
         break;
       case "native":
         Deliver();
-        Native(message);
+        Native(message, mine);
         break;
       case "native.stop":
-        StopNative(message.Target ?? 0);
+        StopNative(message.Target ?? 0, mine);
         break;
       case "standin":
         standIn = true;

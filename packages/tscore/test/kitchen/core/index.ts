@@ -12,8 +12,16 @@ import {
   system,
   type Stream,
 } from "tscore";
+import { files, kv, sqlite } from "tscore/native";
 
-export const grants = ["net.fetch https://example.com/api", "net.fetch http://127.0.0.1:47813"];
+import { checkCrypto } from "./crypto.ts";
+
+export const grants = [
+  "net.fetch https://example.com/api",
+  "net.fetch http://127.0.0.1:47813",
+  "sqlite.open app:/data/kitchen.db",
+  "files.keep app:/kitchen",
+];
 
 export type Note = { id: string; title: string; done: boolean };
 export type Filter = "all" | "open" | "done";
@@ -46,6 +54,7 @@ export const count = derived(() => notes.get().length);
 export type Saved = { id: string };
 export const saved = events<Saved>();
 export const online = derived(() => system.online.get());
+export const active = derived(() => system.active.get());
 
 export const budgets = { importAll: 1000 };
 
@@ -177,4 +186,69 @@ export async function cached(): Promise<string> {
   await new Promise<void>((done) => setTimeout(done, 100));
   const collected = queries.getQueryCache().find({ queryKey: ["loads"] }) === undefined;
   return `${first} ${second} ${third} ${retried} ${seen.join(",")} ${collected ? "collected" : "kept"}`;
+}
+
+/** crypto.subtle against known answers: digests, HMAC, AES-GCM, PBKDF2, HKDF, ECDSA, ECDH, Ed25519, X25519 and RSA. */
+export async function cryptography(): Promise<string> {
+  return await checkCrypto();
+}
+
+/** The platform the host says it is, and whether it sent a locale and a time zone. */
+export async function platform(): Promise<string> {
+  const told = system.locale.get() !== "" && system.timeZone.get() !== "";
+  return `${system.platform.get()} ${told ? "told" : "untold"}`;
+}
+
+/** kv, blobs and files as an app uses them, from a clean start, leaving nothing behind. */
+export async function storage(): Promise<string> {
+  const out: string[] = [];
+  await kv.clear();
+  await kv.setMany({ "theme/dark": "1", "a b": "2", "é%": "3" });
+  out.push((await kv.getAllKeys()).join(","));
+  out.push(JSON.stringify(await kv.getMany(["a b", "missing"])));
+  await kv.removeItem("é%");
+  out.push(String(await kv.getItem("é%")));
+  await kv.clear();
+  out.push(String((await kv.getAllKeys()).length));
+
+  const db = await sqlite.open("app:/data/kitchen.db");
+  let changes = 0;
+  db.onChange(() => changes++);
+  await db.exec("drop table if exists b; create table b (data blob, n integer)");
+  await db.run("insert into b values (?, ?)", [new Uint8Array([0, 1, 254, 255]), 2]);
+  const row = await db.get("select data, n, length(data) as size from b");
+  await Promise.resolve();
+  // Only a wrong count shows, so each host's expected line stays the same.
+  if (changes !== 2) out.push(`onChange ran ${changes} times`);
+  const data = row?.["data"];
+  out.push(
+    data instanceof Uint8Array
+      ? `${data.join(".")} ${String(row?.["n"])} ${String(row?.["size"])}`
+      : "no blob",
+  );
+  await db.close();
+
+  await files.delete("app:/kitchen");
+  await files.write("app:/kitchen/a/1.bin", new Uint8Array([255, 216, 0, 128]));
+  await files.write("app:/kitchen/note.txt", "héllo");
+  await files.write("app:/kitchen/note.txt", "hello again");
+  out.push((await files.read("app:/kitchen/a/1.bin"))?.join(".") ?? "missing");
+  out.push((await files.readText("app:/kitchen/note.txt")) ?? "missing");
+  out.push((await files.list("app:/kitchen")).join(","));
+  out.push(String(await files.read("app:/kitchen/none")));
+  await files.delete("app:/kitchen/a");
+  out.push((await files.list("app:/kitchen")).join(","));
+  await files.delete("app:/kitchen");
+  out.push(String((await files.list("app:/kitchen")).length));
+  out.push(await refusedFile());
+  return out.join(" | ");
+}
+
+async function refusedFile(): Promise<string> {
+  try {
+    await files.read("app:/elsewhere/x");
+    return "read";
+  } catch (error) {
+    return error instanceof CoreError ? error.code : String(error);
+  }
 }

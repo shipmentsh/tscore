@@ -2,11 +2,13 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { appSegments } from "../host/paths.ts";
 import type { CoreMessage } from "./messages.ts";
 
-/** The core's open databases, in node:sqlite: files under storage, or in memory without it. */
+/** The core's open databases, in node:sqlite: files under storage, or in memory without it, one per path. */
 export class Databases {
   private databases = new Map<number, DatabaseSync>();
+  private memory = new Map<string, DatabaseSync>();
   private last = 0;
   private storage: string | undefined;
 
@@ -19,16 +21,25 @@ export class Databases {
     this.last += 1;
     this.databases.set(
       this.last,
-      new DatabaseSync(this.storage ? appFile(this.storage, path) : ":memory:"),
+      this.storage ? new DatabaseSync(made(appFile(this.storage, path))) : this.inMemory(path),
     );
     return String(this.last);
+  }
+
+  private inMemory(path: string): DatabaseSync {
+    appSegments(path);
+    let db = this.memory.get(path);
+    if (db === undefined) this.memory.set(path, (db = new DatabaseSync(":memory:")));
+    return db;
   }
 
   /** Runs a sqlite.exec, run, all or close request, and gives its answer. */
   run(message: CoreMessage): string {
     const db = this.databases.get(message.db ?? 0);
     if (!db) throw new Error("The database is closed");
-    const params = message.params ?? [];
+    const params = (message.params ?? []).map((param) =>
+      param !== null && typeof param === "object" ? Buffer.from(param.bytes, "base64") : param,
+    );
     switch (message.op) {
       case "sqlite.exec":
         db.exec(message.sql ?? "");
@@ -41,20 +52,24 @@ export class Databases {
         });
       }
       case "sqlite.all":
-        return JSON.stringify(db.prepare(message.sql ?? "").all(...params));
+        return JSON.stringify(db.prepare(message.sql ?? "").all(...params), (_, value: unknown) =>
+          value instanceof Uint8Array ? { bytes: Buffer.from(value).toString("base64") } : value,
+        );
       default:
-        db.close();
+        if (this.storage) db.close();
         this.databases.delete(message.db ?? 0);
         return "null";
     }
   }
 }
 
-/** An app:/ path's file under storage, with its folder made. */
-function appFile(storage: string, path: string): string {
-  if (!path.startsWith("app:/") || path.split("/").includes(".."))
-    throw new Error(`${path} must start with app:/ and stay in the app's storage`);
-  const file = join(storage, path.slice(5));
+/** An app:/ path's file in storage's files folder. */
+export function appFile(storage: string, path: string): string {
+  return join(storage, "files", ...appSegments(path));
+}
+
+/** The file, with its folder made. */
+export function made(file: string): string {
   mkdirSync(dirname(file), { recursive: true });
   return file;
 }

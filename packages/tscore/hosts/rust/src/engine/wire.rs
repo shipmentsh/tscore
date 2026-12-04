@@ -20,6 +20,7 @@ pub(crate) struct Outgoing {
     pub(crate) method: Option<String>,
     pub(crate) headers: Vec<(String, String)>,
     pub(crate) body: Option<String>,
+    pub(crate) bytes: Option<String>,
     pub(crate) protocols: Vec<String>,
     pub(crate) socket: Option<i64>,
     pub(crate) data: Option<String>,
@@ -32,4 +33,22 @@ pub(crate) struct Outgoing {
     pub(crate) level: Option<String>,
     pub(crate) message: Option<String>,
     pub(crate) replay: bool,
+    pub(crate) hash: Option<String>,
+    pub(crate) key: Option<crate::io::Jwk>,
+    pub(crate) public: Option<crate::io::Jwk>,
+    pub(crate) signature: Option<String>,
+    pub(crate) iv: Option<String>,
+    #[serde(rename = "additionalData")]
+    pub(crate) additional_data: Option<String>,
+    pub(crate) salt: Option<String>,
+    pub(crate) iterations: Option<usize>,
+    pub(crate) length: Option<usize>,
+    #[serde(rename = "saltLength")]
+    pub(crate) salt_length: Option<i32>,
+    #[serde(rename = "namedCurve")]
+    pub(crate) named_curve: Option<String>,
+    #[serde(rename = "modulusLength")]
+    pub(crate) modulus_length: Option<u32>,
+    #[serde(rename = "publicExponent")]
+    pub(crate) public_exponent: Option<String>,
 }

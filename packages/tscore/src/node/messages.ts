@@ -19,7 +19,8 @@ export type CoreMessage = {
   path?: string;
   db?: number;
   sql?: string;
-  params?: (string | number | null)[];
+  params?: (string | number | null | { bytes: string })[];
+  bytes?: string;
   level?: string;
   message?: string;
   args?: string;
@@ -44,7 +45,13 @@ export type NodeHostOptions = {
 export type NativeAnswer = (...args: unknown[]) => unknown;
 
 export type FetchStub =
-  | { status?: number; json?: unknown; body?: string; headers?: Record<string, string> }
+  | {
+      status?: number;
+      json?: unknown;
+      body?: string;
+      bytes?: Uint8Array;
+      headers?: Record<string, string>;
+    }
   | { fail: string; message?: string };
 
 /** A native call no answer was set up for, waiting for the test. */

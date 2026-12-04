@@ -1,6 +1,6 @@
-import { join } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 
-import { posix, sourceDir } from "../../files.ts";
+import { importPath, posix, sourceDir } from "../../files.ts";
 import type { ts } from "../../syntax.ts";
 import { packageNames } from "./web-names.ts";
 
@@ -29,14 +29,28 @@ export function packageJson(name: string): string {
   return JSON.stringify(manifest, null, 2);
 }
 
-/** The stage's tsconfig.json: scriptc checks the core's types as it compiles it, with the strictness its own asks for. */
-export function tsconfig(options: ts.CompilerOptions): string {
+/**
+ * The stage's tsconfig.json: scriptc checks the core's types as it compiles it, with the strictness, libs and import paths
+ * its own asks for. The stage keeps the core's folders, so each path is written from the project root.
+ */
+export function tsconfig(options: ts.CompilerOptions, root: string): string {
   const checks = Object.fromEntries(
     Object.entries(options).filter(([, value]) => typeof value === "boolean"),
   );
+  const from = options.pathsBasePath || root;
+  const paths =
+    options.paths &&
+    Object.fromEntries(
+      Object.entries(options.paths).map(([pattern, targets]) => [
+        pattern,
+        targets.map((target) => importPath(".", relative(root, resolve(from, target)))),
+      ]),
+    );
   const compilerOptions = {
     strict: true,
     ...checks,
+    ...(paths && { paths }),
+    ...(options.lib && { lib: options.lib.map(libName) }),
     target: "es2022",
     module: "esnext",
     moduleResolution: "bundler",
@@ -45,3 +59,6 @@ export function tsconfig(options: ts.CompilerOptions): string {
   };
   return JSON.stringify({ compilerOptions }, null, 2);
 }
+
+/** A lib as tsconfig names it: the parsed options give its file, lib.dom.d.ts for "dom". */
+const libName = (file: string) => basename(file).replace(/^lib\./, "").replace(/\.d\.ts$/, "");

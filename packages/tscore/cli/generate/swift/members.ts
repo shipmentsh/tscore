@@ -15,7 +15,7 @@ export function valueProperty(value: Value, model: string): string {
   if (value.role !== "input" && model === "0")
     return `${docs}  public private(set) var ${name(value.name)}: ${type} = ${zero(value.type)}`;
   const read = (indent: string) =>
-    (model === "0" ? "" : `_ = handle.id\n${indent}return `) + `${value.name}Value`;
+    (model === "0" ? "" : `_ = model.id\n${indent}return `) + `${value.name}Value`;
   const backing = `  private var ${value.name}Value: ${type} = ${zero(value.type)}`;
   if (value.role !== "input")
     return `${backing}\n${docs}  public var ${name(value.name)}: ${type} {\n    ${read("    ")}\n  }`;
@@ -37,7 +37,7 @@ export function eventProperty(value: Stream, inModel: boolean): string {
   if (!inModel) return `${comment(value.docs, "  ")}  public let ${name(value.name)} = ${events}()`;
   return `  @ObservationIgnored private let ${value.name}Events = ${events}()
 ${comment(value.docs, "  ")}  public var ${name(value.name)}: ${events} {
-    _ = handle.id
+    _ = model.id
     return ${value.name}Events
   }`;
 }
@@ -98,7 +98,7 @@ export function preview(
   const params = values.map((value) => {
     const type = typeName(valueType(value.type));
     const sample = value.sample
-      ? `try! Engine.decode(${type}.self, ##"${value.sample}"##)`
+      ? `try! Engine.decode(${type}.self, ${rawString(value.sample)})`
       : zero(value.type);
     return `${name(value.name)}: ${type} = ${sample}`;
   });
@@ -111,4 +111,11 @@ export function preview(
 ${sets.join("\n")}
     return preview
   }`;
+}
+
+/** A raw string literal with more #s than any "# run in the text, so nothing in it ends the literal. */
+function rawString(text: string): string {
+  const longest = Math.max(0, ...[...text.matchAll(/"(#+)/g)].map((run) => run[1]!.length));
+  const hashes = "#".repeat(Math.max(2, longest + 1));
+  return `${hashes}"${text}"${hashes}`;
 }

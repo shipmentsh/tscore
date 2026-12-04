@@ -19,6 +19,8 @@ public final class Engine: @unchecked Sendable {
   let keeper: Keeper
   let network = NWPathMonitor()
   let watchdog = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "tscore.watchdog"))
+  /// Held from suspending one core to starting the next, so two dev reloads can't interleave.
+  let replacing = NSLock()
   private(set) var previewing = false
 
   // Guarded by lock.
@@ -96,8 +98,8 @@ public final class Engine: @unchecked Sendable {
 
   public func start() {
     io = IO(engine: self, generation: 0)
-    startThread()
     watchSystem()
+    startThread()
   }
 
   /// Answers a request an earlier core of this generation made. More answers may follow when `more` is true.

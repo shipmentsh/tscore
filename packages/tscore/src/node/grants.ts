@@ -6,6 +6,21 @@ export function needs(grants: string[] | undefined, kind: string, value: string)
   return missing(kind, value);
 }
 
+/** Why a request for an app:/ path is refused, or null when a grant names its folder or a folder above it. */
+export function needsFolder(
+  grants: string[] | undefined,
+  kind: string,
+  path: string,
+): string | null {
+  if (grants === undefined) return null;
+  const granted = grants
+    .filter((line) => line.startsWith(`${kind} `))
+    .map((line) => line.slice(kind.length + 1).replace(/\/$/, ""));
+  if (granted.some((folder) => path === folder || path.startsWith(`${folder}/`))) return null;
+  const folder = path.slice(0, path.lastIndexOf("/"));
+  return missing(kind, folder === "app:" ? "app:/" : folder || path);
+}
+
 /** Why a request for a URL is refused, or null when a grant covers the URL, a path under it or its query. */
 export function needsURL(grants: string[] | undefined, kind: string, url: string): string | null {
   if (grants === undefined || grants.some((line) => covers(line, kind, url))) return null;

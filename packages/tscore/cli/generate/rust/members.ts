@@ -10,8 +10,8 @@ export type Copies = (type: TypeRef) => boolean;
 /** A value read from its cell. */
 export function borrowed(value: Value, owner: string, copies: Copies): string {
   return copies(value.type)
-    ? `*${owner}.${bare(value.name)}.borrow()`
-    : `${owner}.${bare(value.name)}.borrow().clone()`;
+    ? `*${owner}.${snake(value.name)}.borrow()`
+    : `${owner}.${snake(value.name)}.borrow().clone()`;
 }
 
 /** A value's getter and change signal, and an input's setter, which sends each change to the core. */
@@ -29,11 +29,11 @@ export function accessors(value: Value, model: string, copies: Copies): string {
 
     /// Changes at once on this side and is sent to the core, whose echo is ignored.
     pub fn set_${bare(value.name)}(&self, value: ${type}) {
-        if *self.imp().${bare(value.name)}.borrow() == value {
+        if *self.imp().${snake(value.name)}.borrow() == value {
             return;
         }
         let json = tscore::encode(&value);
-        *self.imp().${bare(value.name)}.borrow_mut() = value;
+        *self.imp().${snake(value.name)}.borrow_mut() = value;
         self.notify("${kebab(value.name)}");
         self.imp().${bare(value.name)}_sync.send(self.engine().set_input("${value.name}", json, ${model}));
     }`;
@@ -41,7 +41,7 @@ export function accessors(value: Value, model: string, copies: Copies): string {
 
 export function stream(value: Stream): string {
   return `${comment(value.docs, "    ")}    pub fn ${snake(value.name)}(&self) -> tscore::async_channel::Receiver<${typeName(value.type)}> {
-        self.imp().${bare(value.name)}.subscribe()
+        self.imp().${snake(value.name)}.subscribe()
     }`;
 }
 
@@ -65,13 +65,13 @@ export function receiver({ values, events }: Holder): string {
       const guard =
         value.role === "input" ? ` if self.imp().${bare(value.name)}_sync.accepts(value.echo)` : "";
       return `            (tscore::ValueKind::State, "${value.name}")${guard} => {
-                *self.imp().${bare(value.name)}.borrow_mut() = tscore::decode(&value.value)?;
+                *self.imp().${snake(value.name)}.borrow_mut() = tscore::decode(&value.value)?;
                 self.notify("${kebab(value.name)}");
             }`;
     }),
     ...events.map(
       (value) =>
-        `            (tscore::ValueKind::Event, "${value.name}") => self.imp().${bare(value.name)}.send(tscore::decode(&value.value)?),`,
+        `            (tscore::ValueKind::Event, "${value.name}") => self.imp().${snake(value.name)}.send(tscore::decode(&value.value)?),`,
     ),
   ];
   return `    fn receive(&self, value: &tscore::Value) -> Result<(), tscore::CoreError> {

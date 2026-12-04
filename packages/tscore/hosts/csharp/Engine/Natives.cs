@@ -5,17 +5,16 @@ public sealed partial class Engine
   /// <summary>Registers the app's implementation of a native interface the core calls, by the id it passed to native().</summary>
   public void Provide(string native, NativeHandler handler) => providers[native] = handler;
 
-  private void Native(Outgoing message)
+  private void Native(Outgoing message, int asked)
   {
     var native = message.Name ?? "";
     if (!providers.TryGetValue(native, out var provider))
     {
       Log("error", $"the app hasn't provided the native interface {native}");
-      if (message.Id != 0) Refuse(generation, message.Id, "invalid", $"The app hasn't provided {native}; pass an implementation when it makes the core");
+      if (message.Id != 0) Refuse(asked, message.Id, "invalid", $"The app hasn't provided {native}; pass an implementation when it makes the core");
       return;
     }
     var stop = new CancellationTokenSource();
-    var asked = generation;
     if (message.Id != 0) natives[(asked, message.Id)] = stop;
     OnUi(() => _ = RunNative(message, provider, stop, asked));
   }
@@ -59,9 +58,8 @@ public sealed partial class Engine
   }
 
   /// <summary>The core stopped a native stream: its token is cancelled on the UI thread.</summary>
-  private void StopNative(long target)
+  private void StopNative(long target, int asked)
   {
-    var asking = generation;
-    OnUi(() => { if (natives.TryGetValue((asking, target), out var stop)) stop.Cancel(); });
+    OnUi(() => { if (natives.TryGetValue((asked, target), out var stop)) stop.Cancel(); });
   }
 }

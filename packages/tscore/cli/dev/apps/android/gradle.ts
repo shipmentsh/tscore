@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import type { Project } from "../../../build/project.ts";
 import { fail } from "../../../errors.ts";
-import { run } from "../../../tools.ts";
+import { run, spawnable } from "../../../tools.ts";
 import { firstOf } from "../tool.ts";
 
 export type AndroidApp = {
@@ -70,9 +70,10 @@ export function watchGradle(project: Project, variant: string, made: (errors: st
     `:app:tscoreSwap${named(variant)}`,
   ];
   // Gradle doesn't end with what started it, so the shell ends it once this process is gone.
+  const windows = spawnable([gradle, ...args]);
   const child =
     process.platform === "win32"
-      ? spawn(gradle, args, { cwd: folder, shell: true })
+      ? spawn(windows.file, windows.args, { cwd: folder, windowsVerbatimArguments: true })
       : spawn("sh", ["-c", '"$@" & cat > /dev/null; kill $!; wait', "sh", gradle, ...args], {
           cwd: folder,
         });
@@ -92,7 +93,9 @@ export function watchGradle(project: Project, variant: string, made: (errors: st
   child.stderr.on("data", read);
   return {
     stop() {
-      if (process.platform === "win32") child.kill();
+      // Gradle's java process is a child of cmd.exe, so the whole tree goes.
+      if (process.platform === "win32" && child.pid !== undefined)
+        spawn("taskkill", ["/T", "/F", "/PID", String(child.pid)]).on("error", () => {});
       child.stdin.end();
       return ended;
     },

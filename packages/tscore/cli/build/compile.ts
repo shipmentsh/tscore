@@ -77,12 +77,17 @@ export async function compile(
 function canCompile(target: Target, crossTarget: string | undefined) {
   if (!crossTarget && target !== hostTarget)
     fail(
-      `a core for ${target} builds on ${target} itself: scriptc cross-compiles only to iOS and Android`,
+      `a core for ${target} builds on ${target} itself: scriptc cross-compiles only to iOS, Android and ARM64 Windows`,
       "target",
     );
   if (target === "android" && !existsSync(runtimePack(target)))
     fail(
       "scriptc was built without Android, as there was no Android NDK: install one with Android Studio's SDK Manager, then run tscore setup again",
+      "setup",
+    );
+  if (target === "windows" && crossTarget && !existsSync(runtimePack(target)))
+    fail(
+      "scriptc was built without ARM64 Windows, as Visual Studio had no ARM64 build tools: add MSVC's ARM64 build tools in the Visual Studio Installer, then run tscore setup again",
       "setup",
     );
 }

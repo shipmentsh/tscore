@@ -30,6 +30,7 @@ export const nextSteps = ({ dir, pascal, picks }: App, installed: boolean) => {
     next.dev(devKeys(picks)),
     picks.includes("windows") && next.windows(pascal),
     picks.includes("linux") && next.linux,
+    picks.includes("web") && next.web,
     next.test,
     !fs.existsSync(scriptc) && next.setup,
   ]

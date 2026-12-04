@@ -1,5 +1,6 @@
 import { docsOf, hasTag, isParameter, ts } from "../syntax.ts";
 import { callOptions, isCallTo } from "./literals.ts";
+import { checkName } from "./names.ts";
 import { fail } from "./problems.ts";
 import { isNothing, promised, type Reader } from "./reader.ts";
 import { typeRef } from "./type-ref.ts";
@@ -19,7 +20,7 @@ export function asyncFn(
     fail(
       at,
       "surface-sync-function",
-      `${name} must be async: everything Swift and Kotlin call is async from the outside`,
+      `${name} must be async: everything the app calls is async from the outside`,
     );
   return {
     name,
@@ -34,6 +35,7 @@ export function asyncFn(
 export function paramsOf(reader: Reader, signature: ts.Signature, at: ts.Node): Param[] {
   return signature.getParameters().map((parameter) => {
     const declaration = parameter.valueDeclaration ?? at;
+    checkName(ts.symbolName(parameter), declaration);
     const optional = !!(
       isParameter(parameter.valueDeclaration) &&
       (parameter.valueDeclaration.questionToken || parameter.valueDeclaration.initializer)

@@ -11,7 +11,7 @@ import { copyStarter } from "./starter.ts";
 /** What builds make, which git leaves out. */
 const IGNORED =
   `node_modules/ .tscore/ .env* .DS_Store Generated/ xcuserdata/ build/ .gradle/ .kotlin/
-  local.properties target/ bin/ obj/`.split(/\s+/);
+  local.properties target/ bin/ obj/ .next/ .vinext/ dist/ next-env.d.ts`.split(/\s+/);
 
 const edit = (file: string, change: (text: string) => string) =>
   fs.writeFileSync(file, change(fs.readFileSync(file, "utf8")));
@@ -22,14 +22,36 @@ const setAppleDevices = ({ dir, pascal }: App, picks: Platform[]) => {
   if (fs.existsSync(pbxproj)) edit(pbxproj, (text) => withAppleDevices(text, picks));
 };
 
-/** The app's name, and tscore from npm. */
-const setPackage = ({ dir, folder }: App) =>
-  edit(path.join(dir, "package.json"), (text) => {
-    const app = JSON.parse(text);
-    app.name = folder;
-    app.dependencies.tscore = `npm:@appfoundation/tscore@^${tscore.version}`;
-    return `${JSON.stringify(app, null, 2)}\n`;
+const fromNpm = `npm:@shipmentsh/tscore@^${tscore.version}`;
+
+const editPackage = (file: string, change: (pkg: Record<string, any>) => void) =>
+  edit(file, (text) => {
+    const pkg = JSON.parse(text);
+    change(pkg);
+    return `${JSON.stringify(pkg, null, 2)}\n`;
   });
+
+/** The app's name and tscore from npm. A web app is a workspace, so one install sets up both. */
+const setPackage = ({ dir, folder, picks }: App) => {
+  const web = picks.includes("web");
+  let vite: string | undefined;
+  if (web)
+    editPackage(path.join(dir, "web", "package.json"), (pkg) => {
+      pkg.name = `${folder}-web`;
+      pkg.dependencies.tscore = fromNpm;
+      vite = pkg.devDependencies.vite;
+    });
+  editPackage(path.join(dir, "package.json"), (pkg) => {
+    pkg.name = folder;
+    pkg.dependencies.tscore = fromNpm;
+    if (!web) return;
+    pkg.workspaces = ["web"];
+    // vinext runs on Vite+'s own Vite, and overrides only count at the root.
+    pkg.overrides = { vite };
+  });
+  // pnpm reads its workspaces from its own file.
+  if (web) fs.writeFileSync(path.join(dir, "pnpm-workspace.yaml"), "packages:\n  - web\n");
+};
 
 /** npm leaves .gitignore files out of packages, so it's written here. */
 const writeGitignore = ({ dir }: App) =>

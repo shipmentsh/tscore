@@ -1,7 +1,13 @@
 name: CI
 
-# Runs by hand only, until the project is ready for CI.
-on: workflow_dispatch
+# By hand until the repo is public; then uncomment push and pull_request.
+on:
+  workflow_dispatch:
+  # push:
+  #   branches: [main]
+  #   paths-ignore: ["**.md"]
+  # pull_request:
+  #   paths-ignore: ["**.md"]
 
 permissions:
   contents: read
@@ -12,9 +18,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Which platforms the change can affect, so a Kotlin change doesn't spend macOS minutes. A run by hand checks all.
+  changes:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      apple: ${{ steps.diff.outputs.apple }}
+      swap: ${{ steps.diff.outputs.swap }}
+      android: ${{ steps.diff.outputs.android }}
+      windows: ${{ steps.diff.outputs.windows }}
+      linux: ${{ steps.diff.outputs.linux }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            files=all
+          else
+            files="$(git diff --name-only "$BASE" "$GITHUB_SHA" | grep -v '\.md$' || true)"
+          fi
+          t=packages/tscore
+          shared="^($t/(src|cli|scriptc|test/kitchen/core|test/kitchen/package\.json|test/native\.ts)/?|$t/package\.json|package\.json|bun\.lock|\.github/)"
+          check() { [ "$files" = all ] || printf '%s\n' "$files" | grep -qE "$shared|$2" && echo "$1=true" >> "$GITHUB_OUTPUT" || true; }
+          check apple "^$t/(hosts/swift|test/kitchen/apple)/"
+          check swap "^($t/(hosts/swift|hosts/kotlin|test/swap\.ts)|starters/basic/(core|apple|android))"
+          check android "^$t/(hosts/kotlin|test/kitchen/android|test/swap\.ts)/?|^starters/basic/(core|android)/"
+          check windows "^$t/(hosts/csharp|test/kitchen/csharp)/"
+          check linux "^$t/(hosts/rust|test/kitchen/linux)/"
+
   test:
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
@@ -23,8 +62,10 @@ jobs:
       - run: bun run test
 
   apple:
-    if: ${{ !github.event.repository.private }}
+    needs: changes
+    if: ${{ needs.changes.outputs.apple == 'true' }}
     runs-on: macos-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
@@ -33,8 +74,10 @@ jobs:
 
   # Apart from apple, as the macOS runners are the slowest.
   swap:
-    if: ${{ !github.event.repository.private }}
+    needs: changes
+    if: ${{ needs.changes.outputs.swap == 'true' }}
     runs-on: macos-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
@@ -42,13 +85,15 @@ jobs:
       - run: node packages/tscore/test/swap.ts ios
 
   android:
-    if: ${{ !github.event.repository.private }}
+    needs: changes
+    if: ${{ needs.changes.outputs.android == 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: 21 }
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - uses: ./.github/actions/setup
       - name: Enable KVM
         run: |
@@ -64,7 +109,7 @@ jobs:
             ~/.android/adb*
           key: avd-34-google_apis-x86_64
       - if: steps.avd.outputs.cache-hit != 'true'
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 34
           target: google_apis
@@ -74,7 +119,7 @@ jobs:
           disable-animations: false
           script: echo "Saved the emulator's snapshot"
       # This image also runs arm64 code, which is what a core is for Android.
-      - uses: reactivecircus/android-emulator-runner@v2
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 34
           target: google_apis
@@ -88,28 +133,63 @@ jobs:
             node packages/tscore/test/swap.ts android
 
   windows:
-    if: ${{ !github.event.repository.private }}
+    needs: changes
+    if: ${{ needs.changes.outputs.windows == 'true' }}
     runs-on: windows-latest
+    # No prebuilt scriptc for Windows: the first run builds it, with the ARM64 pack and helper as the runner's Visual
+    # Studio has ARM64 tools, and later runs restore it from the cache.
+    timeout-minutes: 120
     defaults:
       run: { shell: bash }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with: { dotnet-version: 10.0.x }
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ hashFiles('packages/tscore/hosts/csharp/**/*.csproj', 'packages/tscore/test/kitchen/csharp/**/*.csproj') }}
+          restore-keys: nuget-
       # cl.exe on PATH, which links the core's DLL.
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
       - uses: ./.github/actions/setup
       - run: node packages/tscore/test/native.ts csharp
       - run: node packages/tscore/test/native.ts csharp --dev
 
+  # x64 Node and scriptc, emulated, cross-compile the core, and the ARM64 cl links it for the ARM64 dotnet.
+  windows-arm:
+    needs: changes
+    if: ${{ needs.changes.outputs.windows == 'true' }}
+    runs-on: windows-11-arm
+    timeout-minutes: 120
+    defaults:
+      run: { shell: bash }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with: { dotnet-version: 10.0.x }
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-arm64-${{ hashFiles('packages/tscore/hosts/csharp/**/*.csproj', 'packages/tscore/test/kitchen/csharp/**/*.csproj') }}
+          restore-keys: nuget-arm64-
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with: { arch: arm64 }
+      - uses: ./.github/actions/setup
+        with: { node-architecture: x64 }
+      - run: node packages/tscore/test/native.ts csharp
+      - run: node packages/tscore/test/native.ts csharp --dev
+
   linux:
-    if: ${{ !github.event.repository.private }}
+    needs: changes
+    if: ${{ needs.changes.outputs.linux == 'true' }}
     runs-on: ubuntu-26.04-arm
+    timeout-minutes: 45
     steps:
       # Rust and clang come with the runner.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev libsoup-3.0-dev libsqlite3-dev dbus-daemon xauth xvfb
       - uses: actions/checkout@v7
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with: { workspaces: packages/tscore/test/kitchen/linux -> target }
       - uses: ./.github/actions/setup
       - run: xvfb-run -a node packages/tscore/test/native.ts linux

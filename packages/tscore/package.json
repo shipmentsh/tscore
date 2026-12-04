@@ -1,6 +1,7 @@
 {
-  "name": "@appfoundation/tscore",
+  "name": "@shipmentsh/tscore",
   "version": "0.1.0",
+  "description": "One TypeScript core, compiled to native code, under SwiftUI, Jetpack Compose, WinUI and GTK",
   "keywords": [
     "cross-platform",
     "gtk",
@@ -13,12 +14,12 @@
     "winui"
   ],
   "homepage": "https://tscore.dev",
-  "bugs": "https://github.com/app-foundation/tscore/issues",
+  "bugs": "https://github.com/shipmentsh/tscore/issues",
   "license": "Apache-2.0",
-  "author": "Appfoundation",
+  "author": "Shipment",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/app-foundation/tscore.git",
+    "url": "git+https://github.com/shipmentsh/tscore.git",
     "directory": "packages/tscore"
   },
   "bin": {
@@ -26,8 +27,8 @@
   },
   "files": [
     "dist",
+    "cli/vite.ts",
     "src",
-    "cli",
     "docs",
     "scriptc",
     "hosts/PROTOCOL.md",
@@ -59,7 +60,11 @@
     "./web": "./src/web.ts",
     "./native": "./src/native.ts",
     "./testing": "./src/testing.ts",
-    "./node": "./src/node.ts"
+    "./node": "./src/node.ts",
+    "./vite": {
+      "types": "./cli/vite.ts",
+      "default": "./dist/vite.mjs"
+    }
   },
   "publishConfig": {
     "access": "public"
@@ -74,6 +79,7 @@
   },
   "dependencies": {
     "@scriptc/threads": "0.5.0",
+    "@sqlite.org/sqlite-wasm": "3.54.1-build1",
     "tsc-ts": "0.1.5"
   },
   "devDependencies": {

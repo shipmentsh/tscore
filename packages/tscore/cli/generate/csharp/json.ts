@@ -1,6 +1,6 @@
 import type { Surface, TypeRef } from "../../surface/types.ts";
 import { coreHolder, type Holder, valueType } from "../language.ts";
-import { paramType, typeName } from "./names.ts";
+import { typeName } from "./names.ts";
 
 /** The JSON source generator's context, with every type that crosses. */
 export function jsonContext(surface: Surface, json: string): string {
@@ -33,14 +33,18 @@ function crossing(surface: Surface): string[] {
     if (returns) use(returns);
   };
   const useHolder = (holder: Holder) => {
-    for (const fn of holder.functions) useCall(fn.params.map(paramType), fn.returns);
+    for (const fn of holder.functions)
+      useCall(
+        fn.params.map((p) => p.type),
+        fn.returns,
+      );
     holder.values.forEach((value) => use(valueType(value.type)));
     holder.events.forEach((value) => use(value.type));
   };
   useHolder(coreHolder(surface));
   for (const model of surface.models) {
     useHolder(model);
-    model.params.forEach((p) => use(paramType(p)));
+    model.params.forEach((p) => use(p.type));
   }
   for (const method of surface.natives.flatMap((native) => native.methods))
     useCall(

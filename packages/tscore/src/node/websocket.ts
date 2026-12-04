@@ -28,7 +28,15 @@ export class Sockets {
       news({ type: "close", code: event.code, reason: event.reason }, false);
     };
     socket.onopen = () => news({ type: "open" });
-    socket.onmessage = (event) => news({ type: "message", data: String(event.data) });
+    socket.binaryType = "arraybuffer";
+    socket.onmessage = (event) =>
+      news({
+        type: "message",
+        data:
+          typeof event.data === "string"
+            ? event.data
+            : new TextDecoder().decode(event.data as ArrayBuffer),
+      });
     socket.onerror = () => news({ type: "error" });
     socket.onclose = closed;
   }

@@ -100,17 +100,39 @@ async fn check(core: KitchenCore) -> Result<(), tscore::CoreError> {
         std::process::exit(1);
     }
     println!("ok: TanStack Query caches, invalidates, retries, observes and collects");
+    let stored = core.storage().await?;
+    if stored != r#"a b,theme/dark,é% | {"a b":"2","missing":null} | null | 0 | 0.1.254.255 2 4 | 255.216.0.128 | hello again | a,note.txt | null | note.txt | 0 | refused"# {
+        println!("FAILED: storage answered {stored}");
+        std::process::exit(1);
+    }
+    println!("ok: kv keys, blobs and files");
+    let crypto = core.cryptography().await?;
+    if crypto != "sha ok ok ok ok | hmac ok true false 128 | gcm ok hello OperationError | pbkdf2 ok | hkdf ok AES-GCM | ecdsa true true false true ok ok | ecdh ok ok true | ed25519 ok true true ok | x25519 ok | rsa ok true true true" {
+        println!("FAILED: crypto answered {crypto}");
+        std::process::exit(1);
+    }
+    println!("ok: crypto.subtle matches the known answers");
+    let platform = core.platform().await?;
+    if platform != "linux told" {
+        println!("FAILED: platform answered {platform}");
+        std::process::exit(1);
+    }
+    println!("ok: the core knows its platform, locale and time zone");
 
     core.run_background("sync", Duration::from_secs(2)).await?;
     until("a background task ran", || core.notes().last().is_some_and(|note| note.title == "from the background")).await;
     until("the core heard the network", || core.online()).await;
+    core.set_active(false);
+    until("the core heard the app go to the back", || !core.active()).await;
+    core.set_active(true);
+    until("the core heard the app come back", || core.active()).await;
     Ok(())
 }
 
 fn main() {
     let arguments: Vec<String> = std::env::args().collect();
     let storage = std::path::PathBuf::from(&arguments[1]);
-    let core = KitchenCore::with_handlers(FakeDevice, tscore::Handlers { storage, ..Default::default() });
+    let core = KitchenCore::with_handlers(FakeDevice, tscore::Handlers { storage, app_version: env!("CARGO_PKG_VERSION").into(), ..Default::default() });
     println!("kept at start: {}", core.notes().len());
     if arguments.get(2).is_some_and(|argument| argument == "again") {
         return;

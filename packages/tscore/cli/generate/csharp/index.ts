@@ -5,7 +5,7 @@ import { budgetsOf, coreHolder, identifier, keptOf, pascal, type ApiOptions } fr
 import { jsonContext } from "./json.ts";
 import { common, members } from "./members.ts";
 import { modelClass } from "./model.ts";
-import { args, comment, local, param } from "./names.ts";
+import { args, comment, local, params } from "./names.ts";
 import { nativeInterface, provide } from "./natives.ts";
 import { namedType } from "./types.ts";
 
@@ -31,7 +31,7 @@ using TSCore;
 
 namespace ${options.namespace};
 
-${[...surface.types.map(namedType), ...surface.natives.map(nativeInterface)].join("\n\n")}
+${[...surface.types.map((type) => namedType(type, options.namespace)), ...surface.natives.map(nativeInterface)].join("\n\n")}
 
 ${jsonContext(surface, json)}
 
@@ -88,5 +88,5 @@ function start(options: Options): string {
 function opener(model: Model): string {
   return `
 ${comment(model.docs, "  ")}  /// <summary>Make it on the UI thread, and dispose of it when the screen goes.</summary>
-  public ${model.className} ${pascal(model.name)}(${model.params.map(param).join(", ")}) => new(engine, ${args(model.params)});`;
+  public ${model.className} ${pascal(model.name)}(${params(model.params)}) => new(engine, ${args(model.params)});`;
 }

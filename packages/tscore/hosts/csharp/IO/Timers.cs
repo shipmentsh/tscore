@@ -11,7 +11,7 @@ internal sealed partial class IO
     // Started only once it's in the map, so even a 0 ms timer finds itself there.
     var timer = new Timer(_ => Fire(id));
     timers[id] = timer;
-    timer.Change(TimeSpan.FromMilliseconds(Math.Clamp(ms, 0, 4294967294)), Timeout.InfiniteTimeSpan);
+    timer.Change(TimeSpan.FromMilliseconds(double.IsNaN(ms) ? 0 : Math.Clamp(ms, 0, 4294967294)), Timeout.InfiniteTimeSpan);
   }
 
   private void Fire(long id)

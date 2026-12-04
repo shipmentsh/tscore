@@ -4,6 +4,17 @@ import type { Project } from "../build/project.ts";
 import { fail } from "../errors.ts";
 import type { Surface } from "../surface/types.ts";
 
+/** Refuses API flags that miss what they need, before any work. */
+export function checkApiFlags(values: Values) {
+  if ((values.kotlin || values.jni) && !values.package)
+    fail(
+      `--${values.kotlin ? "kotlin" : "jni"} needs --package, the Kotlin package for the API`,
+      "usage",
+    );
+  if (values.csharp && !values.namespace)
+    fail("--csharp needs --namespace, the C# namespace for the API", "usage");
+}
+
 /** Writes the APIs the flags ask for, and tells wrote of each file as it's written. */
 export function writeApis(
   project: Project,
@@ -13,15 +24,9 @@ export function writeApis(
   wrote: (file: string) => void = () => {},
 ) {
   if (values.swift) wrote(writeApi(project, surface, "swift", values.swift, dev));
-  if (values.kotlin) {
-    const kotlinPackage =
-      values.package ?? fail("--kotlin needs --package, the Kotlin package for the API", "usage");
-    wrote(writeApi(project, surface, "kotlin", values.kotlin, dev, kotlinPackage));
-  }
-  if (values.csharp) {
-    const namespace =
-      values.namespace ?? fail("--csharp needs --namespace, the C# namespace for the API", "usage");
-    wrote(writeApi(project, surface, "csharp", values.csharp, dev, namespace));
-  }
+  if (values.kotlin)
+    wrote(writeApi(project, surface, "kotlin", values.kotlin, dev, values.package!));
+  if (values.csharp)
+    wrote(writeApi(project, surface, "csharp", values.csharp, dev, values.namespace!));
   if (values.rust) wrote(writeApi(project, surface, "rust", values.rust, dev));
 }

@@ -6,11 +6,13 @@ import { linkAndroidReload } from "../build/link/android.ts";
 import { linkReload } from "../build/link/apple.ts";
 import type { Project } from "../build/project.ts";
 import { reloadAndroid } from "../control/android.ts";
+import { messageOf } from "../errors.ts";
 import type { Surface } from "../surface/types.ts";
 import type { Round } from "./saves.ts";
 import { runTests } from "./tests.ts";
 
-export type ReloadTarget = "ios-simulator" | "macos" | "android";
+export const reloadTargets = ["ios-simulator", "macos", "android"] as const;
+export type ReloadTarget = (typeof reloadTargets)[number];
 
 /** A save with --native: the compiled core reloads, unless its API changed. */
 export function nativeRound(target: ReloadTarget): Round {
@@ -57,7 +59,7 @@ async function checkAndReload(
     console.log(`Reloaded in ${((performance.now() - started) / 1000).toFixed(1)} s`);
   })().catch(async (error) => {
     await ahead?.stop();
-    console.error(error instanceof Error ? error.message : String(error));
+    console.error(messageOf(error));
   });
   await Promise.all([runTests(project, surface), reloaded]);
   return api;

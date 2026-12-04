@@ -1,6 +1,8 @@
 // What the generators share: names, docs, and the parts of the surface each language writes.
 import type { Fn, Stream, Surface, TypeRef, Value } from "../surface/types.ts";
 
+export { identifier, pascal, upper } from "../surface/names.ts";
+
 /** What every language's API is written from. dev is a debug build's: where it reloads from, and the API it was built
  * against, whole and by export. */
 export type ApiOptions = {
@@ -19,19 +21,6 @@ export const coreHolder = (surface: Surface): Holder => ({
   events: surface.events,
   functions: surface.functions,
 });
-
-/** A name as an identifier in camel case, with an underscore in front when it can't start one. */
-export function identifier(value: string): string {
-  const camel = value.replace(/[^A-Za-z0-9]+(.)?/g, (_, next: string | undefined) =>
-    (next ?? "").toUpperCase(),
-  );
-  return /^[A-Za-z_]/.test(camel) ? camel : `_${camel}`;
-}
-
-export const upper = (text: string) => text[0]!.toUpperCase() + text.slice(1);
-
-export const pascal = (name: string) =>
-  identifier(name).replace(/^_?([a-z])/, (_, letter: string) => letter.toUpperCase());
 
 /** Docs as /// lines, as Swift and Rust write them. */
 export function lineComment(text: string, indent: string): string {

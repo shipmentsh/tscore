@@ -43,7 +43,7 @@ public sealed partial class Engine
     {
       io = new IO(this, generation);
       List<byte[]> first = [Bytes(new RestoreMessage(0, states))];
-      if (active is not null || online is not null) first.Add(Bytes(new SystemMessage(-1, active, online)));
+      first.Add(Bytes(Device()));
       first.AddRange(replays.Select(call => Bytes(new CallMessage(-1, call.Function, null, call.Arguments))));
       foreach (var (id, screen) in opened)
       {

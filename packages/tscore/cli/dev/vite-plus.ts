@@ -25,16 +25,14 @@ export function rolldownOf(project: Project): string {
 
 /** The app's own Vitest, from its Vite+. */
 export async function vitest(project: Project): Promise<typeof import("vite-plus/test/node")> {
+  let path: string;
   try {
-    return await import(
-      pathToFileURL(
-        createRequire(join(project.root, "package.json")).resolve("vite-plus/test/node"),
-      ).href
-    );
+    path = createRequire(join(project.root, "package.json")).resolve("vite-plus/test/node");
   } catch {
     return fail(
       "tscore dev runs the core's tests and tscore dev --core in Vite+: add vite-plus to the app's devDependencies",
       "setup",
     );
   }
+  return await import(pathToFileURL(path).href);
 }

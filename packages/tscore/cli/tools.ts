@@ -12,8 +12,10 @@ export function run(
   } = {},
 ): Promise<{ code: number; output: string; stdout: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command[0]!, command.slice(1), {
+    const { file, args, verbatim } = spawnable(command);
+    const child = spawn(file, args, {
       ...options,
+      windowsVerbatimArguments: verbatim,
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
@@ -25,6 +27,18 @@ export function run(
       resolve({ code: code ?? 1, output: (stderr + stdout).trim(), stdout }),
     );
   });
+}
+
+/** Node runs a .bat or .cmd on Windows only through cmd.exe, so it gets cmd.exe and the line, each part quoted. */
+export function spawnable(command: string[]): { file: string; args: string[]; verbatim: boolean } {
+  if (process.platform !== "win32" || !/\.(bat|cmd)$/i.test(command[0]!))
+    return { file: command[0]!, args: command.slice(1), verbatim: false };
+  const line = command.map((part) => `"${part.replaceAll('"', '""')}"`).join(" ");
+  return {
+    file: process.env["ComSpec"] ?? "cmd.exe",
+    args: ["/d", "/s", "/c", `"${line}"`],
+    verbatim: true,
+  };
 }
 
 /** Where a command is on PATH, as a shell would find it. */

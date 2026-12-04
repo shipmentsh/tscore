@@ -35,8 +35,7 @@ extension Engine {
     guard let initialize = symbol("init", Plain.self), let drain = symbol("drain", Plain.self), let receive = symbol("receive", Receive.self),
       let setCallback = symbol("set_callback", SetCallback.self), let setPanicSink = symbol("set_panic_sink", SetPanicSink.self)
     else { return log.error("the reloaded core is missing its functions") }
-    suspend()
-    resume(CoreLibrary(
+    replace(with: CoreLibrary(
       initialize: { initialize() },
       drain: { drain() },
       receive: { receive($0, $1) },
@@ -46,6 +45,14 @@ extension Engine {
     if let previous = reloaded { dlclose(previous) }
     reloaded = handle
     log.info("reloaded the core")
+  }
+
+  /// Suspends the running core and, given one, starts the next, with no other reload in between.
+  func replace(with next: CoreLibrary?) {
+    replacing.withLock {
+      suspend()
+      if let next { resume(next) }
+    }
   }
 
   /// Stops the core's thread after its turn, fails the calls it had, and closes its I/O. Calls it never got wait for the next core.
@@ -76,9 +83,9 @@ extension Engine {
   func resume(_ next: CoreLibrary) {
     library = next
     lock.withLock {
+      standIn = false
       io = IO(engine: self, generation: generation)
-      var first = [json(RestoreMessage(id: 0, restore: states))]
-      if active != nil || online != nil { first.append(json(SystemMessage(id: -1, active: active, online: online))) }
+      var first = [json(RestoreMessage(id: 0, restore: states)), json(Engine.news(active: active, online: online))]
       first += replays.map { json(CallMessage(id: -1, call: $0.function, model: nil, args: $0.arguments)) }
       for (id, model) in opened.sorted(by: { $0.key < $1.key }) {
         first.append(json(OpenMessage(id: -1, open: model.model, model: id, args: model.args)))

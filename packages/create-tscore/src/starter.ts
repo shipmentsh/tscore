@@ -9,12 +9,12 @@ const starter = fs.existsSync(packed)
   : fileURLToPath(new URL("../../../starters/basic", import.meta.url));
 
 /** The native apps' folders. The starter has one for each. */
-const APPS = ["apple", "android", "windows", "linux"];
+const APPS = ["apple", "android", "windows", "linux", "web"];
 
 /** What builds and editors leave in the starter, which a new app starts without. */
 const BUILT = new Set(
   `node_modules .tscore build .build .gradle .kotlin .idea .vs .swiftpm target obj bin Generated
-  xcuserdata DerivedData local.properties .DS_Store`.split(/\s+/),
+  xcuserdata DerivedData local.properties .DS_Store .next .vinext dist next-env.d.ts`.split(/\s+/),
 );
 
 /** Copies the starter into `dir`, with only the apps' folders named in `apps`. */

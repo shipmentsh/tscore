@@ -3,6 +3,7 @@
 import { connect, type Socket } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { cores } from "./state.ts";
 import { message, messageIn, openTo, usbmuxd, valueIn } from "./usbmuxd.ts";
 
 /** Gives the app on each phone, as it's plugged in, a way to tscore dev on this port and to this Mac's localhost. */
@@ -49,12 +50,11 @@ export function reachPhones(phonePort: number, folder: string, port: number) {
       join(socket, core);
       return new Promise<void>((resolve) => core.on("close", () => resolve()));
     });
-    void keep(open, unplugged, { local: folder }, (socket, line) =>
-      join(
-        socket,
-        connect({ host: "localhost", port: (JSON.parse(line) as { port: number }).port }),
-      ),
-    );
+    void keep(open, unplugged, { local: folder }, (socket, line) => {
+      const { port } = JSON.parse(line) as { port: number };
+      if (cores.ports.includes(port)) join(socket, connect({ host: "localhost", port }));
+      else socket.destroy();
+    });
   }
 }
 
@@ -65,13 +65,23 @@ async function keep(
   hello: object,
   use: (socket: Socket, line: string) => void | Promise<void>,
 ) {
+  let wait = 200;
   while (!unplugged.aborted) {
     const socket = await open();
     socket?.write(`${JSON.stringify(hello)}\n`);
     const line = socket && (await firstLine(socket));
-    // The app isn't running, or is another one.
-    if (line === undefined) await sleep(200);
-    else await use(socket!, line);
+    // The app isn't running, or is another one: ask again, less often the longer it stays away.
+    if (line === undefined) {
+      await sleep(wait);
+      wait = Math.min(wait * 2, 1600);
+      continue;
+    }
+    wait = 200;
+    try {
+      await use(socket!, line);
+    } catch {
+      socket!.destroy();
+    }
   }
 }
 

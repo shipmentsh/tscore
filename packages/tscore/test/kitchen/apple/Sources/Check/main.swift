@@ -87,6 +87,15 @@ struct FakeDevice: Device {
     let cached = try await core.cached()
     if cached != "1 1 2 retried 7 collected" { print("FAILED: TanStack Query answered \(cached)"); exit(1) }
     print("ok: TanStack Query caches, invalidates, retries, observes and collects")
+    let stored = try await core.storage()
+    if stored != #"a b,theme/dark,é% | {"a b":"2","missing":null} | null | 0 | 0.1.254.255 2 4 | 255.216.0.128 | hello again | a,note.txt | null | note.txt | 0 | refused"# { print("FAILED: storage answered \(stored)"); exit(1) }
+    print("ok: kv keys, blobs and files")
+    let crypto = try await core.cryptography()
+    if crypto != "sha ok ok ok ok | hmac ok true false 128 | gcm ok hello OperationError | pbkdf2 ok | hkdf ok AES-GCM | ecdsa true true false true ok ok | ecdh ok ok true | ed25519 ok true true ok | x25519 ok | rsa ok true true true" { print("FAILED: crypto.subtle answered \(crypto)"); exit(1) }
+    print("ok: crypto.subtle matches the known answers")
+    let platform = try await core.platform()
+    if platform != "macos told" { print("FAILED: platform answered \(platform)"); exit(1) }
+    print("ok: the core heard the platform, locale and time zone")
 
     try await core.runBackground("sync", within: .seconds(2))
     await until("a background task ran") { core.notes.last?.title == "from the background" }

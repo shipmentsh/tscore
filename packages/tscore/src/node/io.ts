@@ -1,5 +1,9 @@
+import { answerCrypto, type CryptoRequest } from "../host/crypto.ts";
+import { CoreError } from "../host/errors.ts";
+import { appSegments } from "../host/paths.ts";
 import { fromNetwork, networkFailure, stubbed } from "./fetch.ts";
-import { needs, needsURL } from "./grants.ts";
+import { Files } from "./files.ts";
+import { needs, needsFolder, needsURL } from "./grants.ts";
 import type { NodeHost } from "./host.ts";
 import { messageOf, type Answer, type CoreMessage, type NodeHostOptions } from "./messages.ts";
 import { callNative } from "./natives.ts";
@@ -21,6 +25,7 @@ export class IO {
   private sockets = new Sockets(this.answer);
   private databases: Databases;
   private stored: Stored;
+  private files: Files;
 
   constructor(host: NodeHost, options: NodeHostOptions, receive: (json: string) => void) {
     this.host = host;
@@ -28,6 +33,7 @@ export class IO {
     this.receive = receive;
     this.databases = new Databases(options.storage);
     this.stored = new Stored(options.storage);
+    this.files = new Files(options.storage);
   }
 
   /** Answers an I/O request of the core's. */
@@ -53,6 +59,7 @@ export class IO {
         return this.sockets.close(message);
       case "sqlite.open": {
         const path = message.path ?? "";
+        if (this.invalid(id, path)) return;
         if (this.refused(id, needs(grants, "sqlite.open", path))) return;
         return this.attempt(id, () => this.databases.open(path));
       }
@@ -69,7 +76,26 @@ export class IO {
       case "kv.get":
       case "kv.set":
       case "kv.delete":
+      case "kv.keys":
         return this.answer(id, true, this.stored.run("kv", message));
+      case "file.read":
+      case "file.write":
+      case "file.list":
+      case "file.delete":
+        if (this.invalid(id, message.path ?? "")) return;
+        if (this.refused(id, needsFolder(grants, "files.keep", message.path ?? ""))) return;
+        return this.attempt(id, () => this.files.run(message));
+      case "crypto.digest":
+      case "crypto.hmac":
+      case "crypto.encrypt":
+      case "crypto.decrypt":
+      case "crypto.pbkdf2":
+      case "crypto.generate":
+      case "crypto.sign":
+      case "crypto.verify":
+      case "crypto.derive":
+        void this.crypto(id, message as unknown as CryptoRequest);
+        return;
       case "native":
         return callNative(this.answer, id, message, this.options.natives, this.host.waiting);
       case "native.stop":
@@ -106,6 +132,16 @@ export class IO {
     }
   }
 
+  /** A failed decryption is the app's answer, not the host's failure, so it isn't recorded as one. */
+  private async crypto(id: number, request: CryptoRequest): Promise<void> {
+    try {
+      this.answer(id, true, await answerCrypto(request));
+    } catch (error) {
+      const code = error instanceof CoreError ? error.code : "failed";
+      this.answer(id, false, JSON.stringify({ code, message: messageOf(error) }));
+    }
+  }
+
   private refuse(id: number, code: string, message: string): void {
     this.host.failures.push(`${code}: ${message}`);
     this.answer(id, false, JSON.stringify({ code, message }));
@@ -118,12 +154,23 @@ export class IO {
     return true;
   }
 
+  /** Refuses an app:/ path that leaves the app's storage, before its grant is checked, as every host does. */
+  private invalid(id: number, path: string): boolean {
+    try {
+      appSegments(path);
+      return false;
+    } catch (error) {
+      this.refuse(id, "invalid", messageOf(error));
+      return true;
+    }
+  }
+
   /** Answers with what work gives, or refuses with why it threw. */
   private attempt(id: number, work: () => string): void {
     try {
       this.answer(id, true, work());
     } catch (error) {
-      this.refuse(id, "error", messageOf(error));
+      this.refuse(id, error instanceof CoreError ? error.code : "error", messageOf(error));
     }
   }
 }

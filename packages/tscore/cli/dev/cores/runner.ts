@@ -33,7 +33,9 @@ const nodeNames = [
 const removed = [
   ...nodeNames,
   // tscore's own crypto and performance call the built-in ones.
-  ...start.webNames.filter((name) => !["crypto", "performance", "console"].includes(name)),
+  ...start.webNames.filter(
+    (name) => !["crypto", "CryptoKey", "performance", "console"].includes(name),
+  ),
 ];
 
 export function newRunner(): Runner {

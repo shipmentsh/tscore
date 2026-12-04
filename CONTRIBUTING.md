@@ -35,7 +35,7 @@ node packages/tscore/test/native.ts csharp  # under the C# host
 node packages/tscore/test/native.ts linux   # under the Rust host
 ```
 
-`apple` needs a Mac with Xcode. `csharp` runs on Windows against the core's DLL, from a Developer Command Prompt for Visual Studio, or on a Mac against the core built as a dylib. `android` runs wherever the Android SDK does. `linux` runs on Linux, or elsewhere in a Debian container ([`test/linux.Dockerfile`](packages/tscore/test/linux.Dockerfile)): Apple's [container](https://github.com/apple/container) on a Mac that has it, otherwise Docker or Podman. CI runs every one.
+`apple` needs a Mac with Xcode. `csharp` runs on Windows against the core's DLL, from a Developer Command Prompt for Visual Studio, or on a Mac against the core built as a dylib. `android` runs wherever the Android SDK does. `linux` runs on Linux, or elsewhere in a Debian container ([`test/linux.Dockerfile`](packages/tscore/test/linux.Dockerfile)): Apple's [container](https://github.com/apple/container) on a Mac that has it, otherwise Docker or Podman. CI runs the ones a change can affect, and all of them when started by hand.
 
 With `--dev`, each runs the same checks with the core in `tscore dev`, then saves it and checks the reload. On a Mac it does that once more as an iPhone on a cable would, through a usbmuxd of its own ([`test/cable.ts`](packages/tscore/test/cable.ts)).
 
@@ -45,7 +45,7 @@ With `--dev`, each runs the same checks with the core in `tscore dev`, then save
 node packages/tscore/test/swap.ts mac       # or ios, or android, on a running emulator
 ```
 
-A change to a host, the protocol or the generators runs the check for each platform it touches. A change to `src/` or `cli/` runs all of them. Apps and the native build phases run the CLI from `dist/`, so a change to `cli/` needs `bun run --filter @appfoundation/tscore build` (or `bun install`) before an app sees it.
+A change to a host, the protocol or the generators runs the check for each platform it touches. A change to `src/` or `cli/` runs all of them. Apps and the native build phases run the CLI from `dist/`, so a change to `cli/` needs `bun run --filter @shipmentsh/tscore build` (or `bun install`) before an app sees it.
 
 ## Rules
 

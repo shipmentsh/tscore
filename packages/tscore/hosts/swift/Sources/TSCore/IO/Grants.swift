@@ -28,6 +28,15 @@ struct Grants: Sendable {
     return Array(Set(ports))
   }
 
+  /// A folder grant covers that folder and every path under it.
+  func allowsFolder(_ kind: String, _ path: String) -> Bool {
+    lines.contains { line in
+      guard line.hasPrefix("\(kind) ") else { return false }
+      let folder = line.hasSuffix("/") ? line.dropFirst(kind.count + 1).dropLast() : line.dropFirst(kind.count + 1)
+      return path == folder || path.hasPrefix("\(folder)/")
+    }
+  }
+
   func allows(_ kind: String, _ value: String) -> Bool {
     lines.contains("\(kind) \(value)")
   }

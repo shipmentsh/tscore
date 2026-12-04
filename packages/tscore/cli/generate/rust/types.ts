@@ -1,6 +1,6 @@
 import type { Field, Named } from "../../surface/types.ts";
 import { pascal } from "../language.ts";
-import { bare, comment, snake, typeName } from "./names.ts";
+import { comment, snake, typeName } from "./names.ts";
 
 const derive = (traits: string) => `#[derive(${traits}, serde::Serialize, serde::Deserialize)]`;
 
@@ -27,7 +27,7 @@ export function namedType(type: Named): string {
 
 function fieldLine(field: Field, indent: string, visibility: string): string {
   const rename =
-    bare(field.name) === field.name
+    snake(field.name).replace(/^r#/, "") === field.name
       ? ""
       : `${indent}#[serde(rename = ${JSON.stringify(field.name)})]\n`;
   const optional =

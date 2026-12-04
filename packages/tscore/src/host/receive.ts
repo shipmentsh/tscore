@@ -1,10 +1,11 @@
 import { call } from "./call.ts";
+import { databaseChanged } from "./changes.ts";
 import { CoreError, failure } from "./errors.ts";
 import { answered } from "./requests.ts";
 import { log, sent } from "./send.ts";
-import { inputs, models, openers, restorers, systemChanged } from "./serve.ts";
+import { inputs, models, openers, restorers, systemChanged, type SystemNews } from "./serve.ts";
 
-type Incoming = {
+type Incoming = SystemNews & {
   id: number;
   call?: string;
   open?: string;
@@ -17,11 +18,10 @@ type Incoming = {
   input?: string;
   seq?: number;
   release?: number;
-  active?: boolean;
-  online?: boolean;
+  changed?: string;
 };
 
-/** The host calls this with each message: a call, an input, a release, news from the device, or an answer to a request. */
+/** The host calls this with each message: a call, an input, a release, news from the device, a database another tab wrote, or an answer to a request. */
 export function receive(json: string): void {
   try {
     dispatch(JSON.parse(json) as Incoming);
@@ -47,8 +47,9 @@ function dispatch(message: Incoming): void {
     return setInput(message.model ?? 0, input, message.value ?? "null", message.seq ?? 0);
   const released = message.release;
   if (released !== undefined) return release(released);
-  if (message.active !== undefined || message.online !== undefined)
-    return systemChanged(message.active ?? null, message.online ?? null);
+  const database = message.changed;
+  if (database !== undefined) return databaseChanged(database);
+  if (message.id === -1) return systemChanged({ ...message });
   if (message.id === 0) return restore(message.restore ?? {});
   answered(message.id, message.ok === true, message.value ?? "", message.more === true);
 }

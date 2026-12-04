@@ -78,7 +78,9 @@ function handle(line: string, receive: (line: string) => void) {
 /** Opens Node's debugger, once the core this one replaces has let the port go. */
 function inspect(port: number, tries = 40) {
   inspector.open(port, "127.0.0.1");
-  if (!inspector.url() && tries > 0) nodeTimeout(() => inspect(port, tries - 1), 50);
+  if (inspector.url()) return;
+  if (tries > 0) nodeTimeout(() => inspect(port, tries - 1), 50);
+  else console.error(`The core's debugger couldn't open port ${port}: another process holds it`);
 }
 
 const scope = globalThis as unknown as Record<string, unknown>;

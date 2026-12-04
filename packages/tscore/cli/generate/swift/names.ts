@@ -3,9 +3,11 @@ import type { Param, TypeRef } from "../../surface/types.ts";
 export { lineComment as comment } from "../language.ts";
 
 const keywords = new Set(
-  `as break case catch class continue default defer do else enum extension fallthrough false for func guard if import
-  in init inout internal is let nil operator private protocol public repeat return self static struct subscript super
-  switch throw throws true try var where while`.split(/\s+/),
+  `Any Self as associatedtype break case catch class continue default defer deinit do else enum extension fallthrough
+  false fileprivate for func guard if import in init inout internal is let nil operator precedencegroup private protocol
+  public repeat rethrows return self static struct subscript super switch throw throws true try var where while`.split(
+    /\s+/,
+  ),
 );
 
 /** A name as Swift writes it: a keyword goes in backticks. */

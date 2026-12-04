@@ -1,6 +1,7 @@
 import { docsOf, ts } from "../syntax.ts";
+import { caseName, checkCases } from "./names.ts";
 import { fail } from "./problems.ts";
-import { declared, type Reader, textOf } from "./reader.ts";
+import { claim, type Reader, textOf } from "./reader.ts";
 import { fieldsOf } from "./type-ref.ts";
 import type { TypeRef } from "./types.ts";
 
@@ -14,9 +15,9 @@ export function unionRef(
   const types = asDeclared(reader, members, alias);
   if (types.every((t) => t.isStringLiteralType())) {
     const name = aliasName(alias, at, "an enum");
-    if (!reader.named.has(name)) {
-      declared(reader, name, alias);
+    if (claim(reader, name, alias, at)) {
       const cases = types.map((t) => (t as ts.StringLiteralType).value);
+      checkCases(cases, name, at);
       reader.named.set(name, { kind: "enum", name, docs: docsOf(alias), cases });
     }
     return { kind: "named", name };
@@ -26,9 +27,8 @@ export function unionRef(
     const name = aliasName(alias, at, "an enum with cases");
     if (new Set(tags).size !== tags.length)
       fail(at, "surface-union-tags", `each case of ${name} needs its own type value`);
-    if (!reader.named.has(name)) {
-      reader.named.set(name, null);
-      declared(reader, name, alias);
+    if (claim(reader, name, alias, at)) {
+      checkCases(tags as string[], name, at);
       const cases = types.map((t, i) => ({
         tag: tags[i]!,
         name: caseName(tags[i]!),
@@ -42,7 +42,7 @@ export function unionRef(
   return fail(
     at,
     "surface-type",
-    `Swift and Kotlin have no type for ${types.map((t) => textOf(reader, t)).join(" | ")}; use string values, or objects that each have a different string type field`,
+    `Swift, Kotlin, C# and Rust have no type for ${types.map((t) => textOf(reader, t)).join(" | ")}; use string values, or objects that each have a different string type field`,
   );
 }
 
@@ -52,7 +52,7 @@ function aliasName(alias: ts.Symbol | undefined, at: ts.Node, as: string): strin
     fail(
       at,
       "surface-unnamed-union",
-      `name this union with a type alias, so Swift and Kotlin can call it ${as}`,
+      `name this union with a type alias, so the generated APIs can call it ${as}`,
     )
   );
 }
@@ -85,11 +85,4 @@ function tagOf(reader: Reader, type: ts.Type): string | null {
   if (!tag || !(type.flags & ts.TypeFlags.Object)) return null;
   const tagType = reader.checker.getTypeOfSymbol(tag);
   return tagType?.isStringLiteralType() ? tagType.value : null;
-}
-
-function caseName(tag: string): string {
-  const camel = tag.replace(/[^A-Za-z0-9]+(.)?/g, (_, next: string | undefined) =>
-    (next ?? "").toUpperCase(),
-  );
-  return /^[A-Za-z]/.test(camel) ? camel[0]!.toUpperCase() + camel.slice(1) : `Case${camel}`;
 }

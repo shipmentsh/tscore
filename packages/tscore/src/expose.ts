@@ -1,4 +1,5 @@
 import { whileOpening } from "./derived.ts";
+import { controlWith } from "./host/call.ts";
 import { describe } from "./host/dump.ts";
 import { sendValue } from "./host/send.ts";
 import {
@@ -39,6 +40,10 @@ export const expose = {
   /** A screen model: open makes one and lists its parts. The app picks its id, and releases it when the screen goes. */
   model(name: string, open: (args: string) => Part[]): void {
     serveOpen(name, (id, args) => openModel(name, open, id, args));
+  },
+  /** Debug builds: the token tscore state and tscore call bring, as tscore wrote it to .tscore/control-token. */
+  control(token: string): void {
+    controlWith(token);
   },
   /** What tscore state hides and lists: private values, and the ones kept natively. */
   describe(values: { private: string[]; kept: string[] }): void {

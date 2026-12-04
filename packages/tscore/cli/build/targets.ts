@@ -10,6 +10,9 @@ export type Target = (typeof allTargets)[number];
 export const hostTarget: Target =
   process.platform === "win32" ? "windows" : process.platform === "linux" ? "linux" : "macos";
 
+/** The architecture a Windows core is built for: the one the Developer Command Prompt's cl targets, which links it. */
+export const windowsArch = process.env.VSCMD_ARG_TGT_ARCH?.toLowerCase() === "arm64" ? "arm64" : "x64";
+
 /** The SDK and triple a debug app's core is built for. */
 export const appleTargets = {
   macos: ["macosx", "arm64-apple-macos14.0"],
@@ -21,7 +24,7 @@ export function archiveOf(project: Project, target: Target, dev: boolean): strin
   return join(
     project.root,
     ".tscore",
-    `${target}-${dev ? "dev" : "release"}`,
+    `${target}${target === "windows" && windowsArch === "arm64" ? "-arm64" : ""}-${dev ? "dev" : "release"}`,
     target === "windows" ? `${project.name}.lib` : `lib${project.name}.a`,
   );
 }

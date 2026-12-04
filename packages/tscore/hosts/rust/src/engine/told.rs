@@ -26,6 +26,9 @@ pub(crate) struct Told {
     /// Open screen models with their inputs' last values, to open again.
     pub(crate) opened: BTreeMap<i64, Opened>,
     pub(crate) online: Option<bool>,
+    pub(crate) active: Option<bool>,
+    /// The platform, app version, locale and time zone, as the core was told them.
+    pub(crate) system: Option<String>,
 }
 
 impl Told {

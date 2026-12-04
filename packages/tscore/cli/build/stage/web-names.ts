@@ -27,6 +27,7 @@ export const webNames = new Set([
   "CloseEvent",
   "console",
   "crypto",
+  "CryptoKey",
   "performance",
 ]);
 

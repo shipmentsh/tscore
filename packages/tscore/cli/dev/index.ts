@@ -32,7 +32,7 @@ function keys(apps: Apps, open: AppKind[]) {
   const { stdin } = process;
   for (const kind of open)
     if (apps.kinds.includes(kind)) apps.open(kind);
-    else fail(`there's no ${appNames[kind]} app here to open`, "app");
+    else fail(`there's no app here to open on ${appNames[kind]}`, "app");
   if (!stdin.isTTY || apps.kinds.length === 0) return;
   const choices = apps.kinds.map((kind) => `${kind[0]} for ${appNames[kind]}`);
   console.log(`Press ${choices.join(", ")}, or q to stop`);

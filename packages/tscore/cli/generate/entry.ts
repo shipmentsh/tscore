@@ -1,10 +1,15 @@
 import type { Fn, Model, Param, Surface, TypeRef, Value } from "../surface/types.ts";
 
-/** The entry scriptc compiles. It registers each export with the runtime's door: calls with their mode, values to watch, inputs to set, and screen models. */
-export function entryFile(surface: Surface, coreImport: string, dev: boolean): string {
-  const names = [...surface.functions, ...surface.states, ...surface.events, ...surface.models]
-    .map((value) => value.name)
-    .sort();
+/**
+ * The entry scriptc compiles. It registers each export with the runtime's door: calls with their mode, values to watch,
+ * inputs to set, and screen models. The core is one namespace, so no export is hidden by the names written here.
+ */
+export function entryFile(
+  surface: Surface,
+  coreImport: string,
+  dev: boolean,
+  control: string | null = null,
+): string {
   const described = {
     private: surface.states.filter((value) => value.private).map((value) => value.name),
     kept: surface.states.filter((value) => value.keep).map((value) => value.name),
@@ -16,28 +21,32 @@ export function entryFile(surface: Surface, coreImport: string, dev: boolean): s
     'import "tscore/web";',
     'import "./node.ts";',
     'import { expose, type Part } from "tscore";',
-    `import { ${names.join(", ")} } from "${coreImport}";`,
+    `import * as core from "${coreImport}";`,
     "",
     'export { receive } from "tscore";',
     "",
     ...surface.functions.map(
       (fn) =>
-        `expose.call("${fn.name}", ${callBody(fn, fn.name)}, "${fn.calls}"${dev && fn.replay ? ", true" : ""});`,
+        `expose.call("${fn.name}", ${callBody(fn, `core.${fn.name}`)}, "${fn.calls}"${dev && fn.replay ? ", true" : ""});`,
     ),
     ...surface.states.map(exposeValue),
-    ...surface.events.map((value) => `expose.events("${value.name}", ${watch(value.name)});`),
+    ...surface.events.map(
+      (value) => `expose.events("${value.name}", ${watch(`core.${value.name}`)});`,
+    ),
     ...surface.models.map(exposeModel),
     `expose.describe(${JSON.stringify(described)});`,
+    ...(control === null ? [] : [`expose.control(${JSON.stringify(control)});`]),
     "",
   ].join("\n");
 }
 
 function exposeValue(value: Value): string {
-  const watched = `"${value.name}", ${watch(value.name)}`;
+  const own = `core.${value.name}`;
+  const watched = `"${value.name}", ${watch(own)}`;
   if (value.role === "input")
-    return `expose.input(${watched}, (json, echo) => ${value.name}.change(${parsed(value.type, value.name)}, echo));`;
+    return `expose.input(${watched}, (json, echo) => ${own}.change(${parsed(value.type, own)}, echo));`;
   if (value.role === "derived") return `expose.state(${watched}, () => {});`;
-  return `expose.state(${watched}, (json) => ${value.name}.set(${parsed(value.type, value.name)}));`;
+  return `expose.state(${watched}, (json) => ${own}.set(${parsed(value.type, own)}));`;
 }
 
 function exposeModel(model: Model): string {
@@ -66,8 +75,8 @@ function exposeModel(model: Model): string {
       ),
     ),
   ];
-  return `expose.model("${model.name}", (${model.params.length > 0 ? "args" : ""}): Part[] => {${argsOf(model.params, model.name)}
-  const m = ${model.name}(${callArgs(model.params)});
+  return `expose.model("${model.name}", (${model.params.length > 0 ? "args" : ""}): Part[] => {${argsOf(model.params, `core.${model.name}`)}
+  const m = core.${model.name}(${callArgs(model.params)});
   return [
 ${parts.join("\n")}
   ];

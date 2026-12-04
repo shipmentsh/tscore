@@ -1,7 +1,6 @@
 import Foundation
 import Network
 
-private struct ControlRequest: Decodable { let call: String; let args: String?; let model: Int? }
 private struct ControlReply: Encodable { var ok = true; var value: String?; var code: String?; var message: String? }
 
 extension Engine {
@@ -32,7 +31,7 @@ extension Engine {
     control = listener
   }
 
-  /// Reads one JSON line, calls the core with it, and answers with one JSON line.
+  /// Reads one JSON line, passes it to the core as `tscore.control`, and answers with one JSON line.
   private func answerControl(_ connection: NWConnection, _ received: Data) {
     connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, complete, error in
       guard let self else { return connection.cancel() }
@@ -52,13 +51,13 @@ extension Engine {
   }
 
   private func controlReply(_ line: Data) async -> ControlReply {
+    // The core reads the line and checks its token.
     do {
-      let request = try Engine.decoder.decode(ControlRequest.self, from: line)
-      return ControlReply(value: try await call(request.call, request.args ?? "[]", model: request.model ?? 0))
+      return ControlReply(value: try await call("tscore.control", json([String(decoding: line, as: UTF8.self)])))
     } catch let failure as CoreError {
       return ControlReply(ok: false, code: failure.code, message: failure.message)
     } catch {
-      return ControlReply(ok: false, code: "invalid", message: "send one JSON line, like {\"call\":\"tscore.state\"}")
+      return ControlReply(ok: false, code: "error", message: error.localizedDescription)
     }
   }
 }

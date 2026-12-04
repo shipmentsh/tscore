@@ -1,7 +1,8 @@
-use std::path::PathBuf;
+use std::path::Path;
 
 use rusqlite::types::{Value as SqlValue, ValueRef};
 
+use super::app_path;
 use crate::encode;
 use crate::engine::{Engine, Outgoing};
 
@@ -11,10 +12,14 @@ impl Engine {
         let result = match message.op.as_str() {
             "sqlite.open" => {
                 let path = message.path.as_deref().unwrap_or("");
+                let file = match app_path(&self.shared.folder, path) {
+                    Ok(file) => file,
+                    Err(error) => return self.refuse(id, "invalid", &error),
+                };
                 if !self.shared.grants.allows("sqlite.open", path) {
                     return self.refuse_grant(id, "sqlite.open", path);
                 }
-                self.app_file(path).and_then(|file| rusqlite::Connection::open(file).map_err(|error| error.to_string())).map(|db| {
+                open(&file).map(|db| {
                     self.shared.io.databases.lock().unwrap().insert(id, db);
                     id.to_string()
                 })
@@ -53,19 +58,14 @@ impl Engine {
         }
         Ok(format!(r#"{{"changes":{},"lastInsertRowid":{}}}"#, db.changes(), db.last_insert_rowid()))
     }
+}
 
-    /// An `app:/` path's file in the app's storage, with its folder made.
-    fn app_file(&self, path: &str) -> Result<PathBuf, String> {
-        let relative = path.strip_prefix("app:/").ok_or_else(|| format!("{path} must start with app:/"))?;
-        if relative.split('/').any(|part| matches!(part, "" | "." | "..")) {
-            return Err(format!("{path} isn't a file in the app's storage"));
-        }
-        let file = self.shared.folder.join(relative);
-        if let Some(folder) = file.parent() {
-            std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
-        }
-        Ok(file)
+/// Opens a database, making its folder.
+fn open(file: &Path) -> Result<rusqlite::Connection, String> {
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
     }
+    rusqlite::Connection::open(file).map_err(|error| error.to_string())
 }
 
 /// A row as a JSON object, by column name.
@@ -76,7 +76,8 @@ fn object(names: &[String], row: &rusqlite::Row) -> rusqlite::Result<serde_json:
             ValueRef::Null => serde_json::Value::Null,
             ValueRef::Integer(number) => number.into(),
             ValueRef::Real(number) => number.into(),
-            ValueRef::Text(bytes) | ValueRef::Blob(bytes) => String::from_utf8_lossy(bytes).into(),
+            ValueRef::Text(text) => String::from_utf8_lossy(text).into(),
+            ValueRef::Blob(bytes) => serde_json::json!({ "bytes": glib::base64_encode(bytes).as_str() }),
         };
         object.insert(name.clone(), value);
     }
@@ -89,6 +90,9 @@ fn sql_value(value: serde_json::Value) -> SqlValue {
         serde_json::Value::Bool(flag) => SqlValue::Integer(flag.into()),
         serde_json::Value::Number(number) => number.as_i64().map_or_else(|| SqlValue::Real(number.as_f64().unwrap_or(0.0)), SqlValue::Integer),
         serde_json::Value::String(text) => SqlValue::Text(text),
-        other => SqlValue::Text(other.to_string()),
+        other => match other.get("bytes").and_then(serde_json::Value::as_str) {
+            Some(bytes) => SqlValue::Blob(glib::base64_decode(bytes)),
+            None => SqlValue::Text(other.to_string()),
+        },
     }
 }

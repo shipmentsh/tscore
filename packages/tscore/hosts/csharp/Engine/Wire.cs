@@ -10,7 +10,7 @@ internal sealed record OpenMessage(long Id, string Open, long Model, string Args
 
 internal sealed record InputMessage(long Id, string Input, long Model, string Value, long Seq);
 
-internal sealed record SystemMessage(long Id, bool? Active, bool? Online);
+internal sealed record SystemMessage(long Id, bool? Active, bool? Online, string? Platform = null, string? AppVersion = null, string? Locale = null, string? TimeZone = null);
 
 internal sealed record RestoreMessage(long Id, Dictionary<string, string> Restore);
 
@@ -36,6 +36,7 @@ internal sealed record Outgoing(
   string? Method = null,
   List<List<string>>? Headers = null,
   string? Body = null,
+  string? Bytes = null,
   List<string>? Protocols = null,
   long? Socket = null,
   string? Data = null,
@@ -47,7 +48,36 @@ internal sealed record Outgoing(
   List<JsonElement>? Params = null,
   string? Level = null,
   string? Message = null,
-  bool? Replay = null);
+  bool? Replay = null,
+  string? Hash = null,
+  Jwk? Key = null,
+  Jwk? Public = null,
+  string? Signature = null,
+  string? Iv = null,
+  string? AdditionalData = null,
+  string? Salt = null,
+  int? Iterations = null,
+  int? Length = null,
+  int? SaltLength = null,
+  string? NamedCurve = null,
+  int? ModulusLength = null,
+  string? PublicExponent = null);
+
+/// <summary>A key as crypto.* sends it: the JWK members, base64url.</summary>
+internal sealed record Jwk(
+  string? Kty = null,
+  string? Crv = null,
+  string? K = null,
+  string? X = null,
+  string? Y = null,
+  string? D = null,
+  string? N = null,
+  string? E = null,
+  string? P = null,
+  string? Q = null,
+  string? Dp = null,
+  string? Dq = null,
+  string? Qi = null);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(CallMessage))]
@@ -59,13 +89,15 @@ internal sealed record Outgoing(
 [JsonSerializable(typeof(Attach))]
 [JsonSerializable(typeof(Attached))]
 [JsonSerializable(typeof(Refusal))]
-[JsonSerializable(typeof(ControlRequest))]
 [JsonSerializable(typeof(ControlReply))]
 [JsonSerializable(typeof(Outgoing))]
+[JsonSerializable(typeof(Jwk))]
+[JsonSerializable(typeof(bool))]
 [JsonSerializable(typeof(Fetched))]
 [JsonSerializable(typeof(News))]
 [JsonSerializable(typeof(RunResult))]
 [JsonSerializable(typeof(JsonElement[]))]
+[JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(string))]
 internal sealed partial class HostJson : JsonSerializerContext
 {

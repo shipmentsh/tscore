@@ -8,8 +8,8 @@ import { webNamesIn } from "./web-names.ts";
 
 /**
  * A core file as scriptc compiles it: with an import of the web names it uses, and its native() calls swapped for
- * forwarders, both kept off its lines so scriptc's errors point at the right ones. suffix is the imports added after its
- * text, or nothing when the text itself was changed.
+ * forwarders. Both keep its lines, so scriptc's errors point at the right ones, but a column after a swapped call on its
+ * line moves. suffix is the imports added after its text, or nothing when the text itself was changed.
  */
 export function stagedFile(
   file: ts.SourceFile,

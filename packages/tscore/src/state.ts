@@ -82,7 +82,7 @@ export class Watched<T> {
   }
 }
 
-/** A value that changes. Swift gets an @Observable property and Kotlin a StateFlow, updated on the UI thread. */
+/** A value that changes. Swift gets an @Observable property, updated on the UI thread, and Kotlin a StateFlow. */
 export class State<T> extends Watched<T> {
   set(next: T): void {
     this.change(next, 0);

@@ -19,6 +19,13 @@ impl Grants {
         })
     }
 
+    /// A folder grant (`files.keep app:/photos`) covers that folder and every path under it.
+    pub(crate) fn allows_folder(&self, kind: &str, path: &str) -> bool {
+        self.0.iter().filter_map(|line| line.strip_prefix(kind)?.strip_prefix(' ')).any(|folder| {
+            path.strip_prefix(folder.strip_suffix('/').unwrap_or(folder)).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        })
+    }
+
     pub(crate) fn allows(&self, kind: &str, value: &str) -> bool {
         self.0.contains(&format!("{kind} {value}"))
     }

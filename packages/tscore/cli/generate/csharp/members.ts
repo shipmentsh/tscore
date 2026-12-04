@@ -1,7 +1,7 @@
 // What the core's class and each screen model's have: values, events, actions with their statuses, and the receiver.
 import type { Fn, Value } from "../../surface/types.ts";
 import { type Holder, pascal, valueType } from "../language.ts";
-import { args, comment, field, param, typeName, zero } from "./names.ts";
+import { args, comment, field, params, typeName, zero } from "./names.ts";
 
 /** A holder's values as properties, its events, and its actions with their statuses. */
 export function members(holder: Holder, model: string): string {
@@ -43,7 +43,7 @@ ${comment(value.docs, "  ")}  /// <summary>Changes at once on this side and is s
 function action(fn: Fn, model: string): string {
   const call = `await engine.CallAsync("${fn.name}", ${args(fn.params)}, ${model})`;
   const status = `${pascal(fn.name)}Status`;
-  const head = `public Task${fn.returns === null ? "" : `<${typeName(fn.returns)}>`} ${pascal(fn.name)}Async(${fn.params.map(param).join(", ")})`;
+  const head = `public Task${fn.returns === null ? "" : `<${typeName(fn.returns)}>`} ${pascal(fn.name)}Async(${params(fn.params)})`;
   const body =
     fn.returns === null
       ? `async () => { ${call}; }`

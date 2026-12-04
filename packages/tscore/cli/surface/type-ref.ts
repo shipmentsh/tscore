@@ -1,14 +1,7 @@
 import { docsOf, hasTag, ts } from "../syntax.ts";
+import { checkName } from "./names.ts";
 import { fail, SurfaceError } from "./problems.ts";
-import {
-  argumentOf,
-  callsOf,
-  declared,
-  inLibrary,
-  inPackage,
-  type Reader,
-  textOf,
-} from "./reader.ts";
+import { argumentOf, callsOf, claim, inLibrary, inPackage, type Reader, textOf } from "./reader.ts";
 import type { Field, TypeRef } from "./types.ts";
 import { unionRef } from "./unions.ts";
 
@@ -31,13 +24,35 @@ export function typeRef(reader: Reader, type: ts.Type, at: ts.Node, int = false)
   if (type.flags & TypeFlags.Union) return unionTypeRef(reader, type, at, int);
   if (reader.checker.isArrayType(type))
     return { kind: "array", of: typeRef(reader, argumentOf(reader, type), at, int) };
-  const index = reader.checker
-    .getIndexInfosOfType(type)
-    .find((info) => info.keyType.flags & TypeFlags.String);
-  if (index && reader.checker.getPropertiesOfType(type).length === 0)
-    return { kind: "map", of: typeRef(reader, index.type, at, int) };
+  if (reader.checker.isTupleType(type))
+    return fail(
+      at,
+      "surface-type",
+      `a tuple such as ${textOf(reader, type)} doesn't cross; use an object type with a name for each part`,
+    );
+  if (type.isLiteralType())
+    return fail(
+      at,
+      "surface-type",
+      `${textOf(reader, type)} is one value, which the generated APIs have no type for; write string or number, or name a union of the values with a type alias`,
+    );
+  const indexes = reader.checker.getIndexInfosOfType(type);
+  const index = indexes.find((info) => info.keyType.flags & TypeFlags.String);
+  if (reader.checker.getPropertiesOfType(type).length === 0) {
+    if (index) return { kind: "map", of: typeRef(reader, index.type, at, int) };
+    if (indexes.length > 0)
+      return fail(
+        at,
+        "surface-type",
+        `${textOf(reader, type)} has keys that aren't strings; only string keys cross, as in Record<string, number>`,
+      );
+  }
   if (type.flags & TypeFlags.Object) return structRef(reader, type, at);
-  return fail(at, "surface-type", `Swift and Kotlin have no type for ${textOf(reader, type)}`);
+  return fail(
+    at,
+    "surface-type",
+    `Swift, Kotlin, C# and Rust have no type for ${textOf(reader, type)}`,
+  );
 }
 
 /** A union with null or undefined in it is optional; a union of true and false is a boolean. */
@@ -71,7 +86,7 @@ function structRef(reader: Reader, type: ts.Type, at: ts.Node): TypeRef {
     return fail(
       at,
       "surface-function-value",
-      "a function can't cross to Swift and Kotlin; export it as its own function instead",
+      "a function can't cross to the generated APIs; export it as its own function instead",
     );
   const symbol = type.getAliasSymbol() ?? type.getSymbol();
   const symbolName = symbol && ts.symbolName(symbol);
@@ -86,7 +101,7 @@ function structRef(reader: Reader, type: ts.Type, at: ts.Node): TypeRef {
     return fail(
       at,
       "surface-type",
-      `${symbolName} doesn't cross to Swift and Kotlin; send ${insteadOf[symbolName] ?? "a plain object with the fields they need"}`,
+      `${symbolName} doesn't cross to the generated APIs; send ${insteadOf[symbolName] ?? "a plain object with the fields they need"}`,
     );
   const name =
     symbolName && symbolName !== "__type" && symbolName !== "__object" && !builtIn
@@ -94,18 +109,15 @@ function structRef(reader: Reader, type: ts.Type, at: ts.Node): TypeRef {
       : fail(
           at,
           "surface-unnamed-type",
-          `name the type ${textOf(reader, type)} with a type alias or interface, so Swift and Kotlin can call it a struct`,
+          `name the type ${textOf(reader, type)} with a type alias or interface, so the generated APIs can call it a struct`,
         );
-  if (!reader.named.has(name)) {
-    reader.named.set(name, null);
-    declared(reader, name, symbol);
+  if (claim(reader, name, symbol, at))
     reader.named.set(name, {
       kind: "struct",
       name,
       docs: docsOf(symbol),
       fields: fieldsOf(reader, type, at),
     });
-  }
   return { kind: "named", name };
 }
 
@@ -119,6 +131,7 @@ export function fieldsOf(reader: Reader, type: ts.Type, at: ts.Node, skip?: stri
       const declaration = property.valueDeclaration ?? at;
       const name = ts.symbolName(property);
       const read = reader.checker.getTypeOfSymbolAtLocation(property, declaration);
+      checkName(name, declaration);
       try {
         const own = inPackage(declaration) && !inPackage(at) ? at : declaration;
         return {

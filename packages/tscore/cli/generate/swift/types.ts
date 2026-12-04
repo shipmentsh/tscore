@@ -37,7 +37,7 @@ ${fields.map((field) => `    self.${field.name} = ${name(field.name)}`).join("\n
   public init(from decoder: any Decoder) throws {
     try Engine.exactFields(decoder, [${fields.map((field) => JSON.stringify(field.name)).join(", ")}])
     let container = try decoder.container(keyedBy: CodingKeys.self)
-${fields.map((field) => `    ${field.name} = try ${decodeField(field)}`).join("\n")}
+${fields.map((field) => `    ${name(field.name)} = try ${decodeField(field)}`).join("\n")}
   }
 }`;
 }

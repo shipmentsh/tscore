@@ -6,6 +6,7 @@ import { asyncFn } from "./functions.ts";
 import { readGrants } from "./grants.ts";
 import { isCallTo, madeBy } from "./literals.ts";
 import { modelOf } from "./models.ts";
+import { checkMembers, checkName, identifier, upper } from "./names.ts";
 import { nativeCalls, nativeOf } from "./natives.ts";
 import { collect, fail, type Problem, sorted, SurfaceError } from "./problems.ts";
 import { callsOf, createReader, type Reader } from "./reader.ts";
@@ -34,9 +35,33 @@ export function readSurface(program: ts.Program, entry: string): Surface {
   for (const [name, exported] of module ? exportsOf(reader.checker, module) : [])
     collect(problems, () => readExport(reader, surface, budgets, name, exported));
   problems.push(...applyBudgets(budgets, surface.functions, entry));
+  if (problems.length === 0) collect(problems, () => checkNames(reader, surface, module));
   if (problems.length > 0) throw new SurfaceError(sorted(problems));
   surface.types = [...reader.named.values()].filter((type): type is Named => type !== null);
   return surface;
+}
+
+/** Refuses names that would meet in the generated APIs: members of one class, and classes named like a type. */
+function checkNames(reader: Reader, surface: Surface, module: ts.Symbol | undefined): void {
+  const exports = module ? exportsOf(reader.checker, module) : new Map<string, ts.Symbol>();
+  const at = (name: string) => exports.get(name)?.declarations[0] ?? module!.declarations[0]!;
+  const { states: values, events, functions } = surface;
+  checkMembers("core", { values, events, functions }, at);
+  for (const model of surface.models) checkMembers("model", model, () => at(model.name));
+  const classes = [
+    ...surface.functions.map((fn) => [`${upper(fn.name)}Action`, fn.name]),
+    ...surface.models.flatMap((model) => [
+      [model.className, model.name],
+      ...model.functions.map((fn) => [`${upper(fn.name)}Action`, model.name]),
+    ]),
+  ];
+  for (const [className, name] of classes)
+    if (reader.named.has(className!))
+      fail(
+        at(name!),
+        "surface-member-name",
+        `${name} makes a class named ${className} in the generated APIs, which a type of the core is named too; rename one`,
+      );
 }
 
 function addNative(reader: Reader, surface: Surface, call: ts.CallExpression): void {
@@ -44,6 +69,15 @@ function addNative(reader: Reader, surface: Surface, call: ts.CallExpression): v
   const known = surface.natives.find((other) => other.id === native.id);
   if (known && known.interfaceName !== native.interfaceName)
     fail(call, "native-name", `native("${native.id}") is already ${known.interfaceName}`);
+  const alike = surface.natives.find(
+    (other) => other.id !== native.id && identifier(other.id) === identifier(native.id),
+  );
+  if (alike)
+    fail(
+      call,
+      "native-name",
+      `native("${native.id}") and native("${alike.id}") both become ${identifier(native.id)} in the generated APIs; change one`,
+    );
   if (!known) surface.natives.push(native);
 }
 
@@ -59,6 +93,13 @@ function readExport(
     exported.flags & ts.SymbolFlags.Alias ? reader.checker.getAliasedSymbol(exported) : exported;
   const declaration = symbol.valueDeclaration;
   if (!declaration || name === "receive") return;
+  if (name === "default")
+    fail(
+      declaration,
+      "surface-default-export",
+      "the generated APIs name each export: export it by name, as export async function load() or export const notes",
+    );
+  checkName(name, declaration);
   if (name === "grants") return void (surface.grants = readGrants(declaration));
   if (name === "budgets") return readBudgets(declaration).forEach((ms, fn) => budgets.set(fn, ms));
   const made = madeBy(reader, declaration);
@@ -81,7 +122,7 @@ function readExport(
   fail(
     declaration,
     "surface-unsupported-export",
-    `${name} is exported, but Swift and Kotlin can only see async functions, screen models, state(), input(), derived() and events(); stop exporting it or wrap it in one of those`,
+    `${name} is exported, but the generated APIs can only see async functions, screen models, state(), input(), derived() and events(); stop exporting it or wrap it in one of those`,
   );
 }
 

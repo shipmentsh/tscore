@@ -76,12 +76,17 @@ function methodOf(reader: Reader, property: ts.Symbol, at: ts.Node): NativeMetho
   );
 }
 
+type NativeCall = { node: ts.CallExpression; file: string; id: string };
+
+/** Each program's native() calls: reading the surface and staging both need them, and finding them walks every file. */
+const foundIn = new WeakMap<ts.Program, NativeCall[]>();
+
 /** Each call to tscore's native() in the core's own files, outside node_modules. */
-export function nativeCalls(
-  program: ts.Program,
-  checker = program.getTypeChecker(),
-): { node: ts.CallExpression; file: string; id: string }[] {
-  const found: { node: ts.CallExpression; file: string; id: string }[] = [];
+export function nativeCalls(program: ts.Program, checker = program.getTypeChecker()): NativeCall[] {
+  const cached = foundIn.get(program);
+  if (cached) return cached;
+  const found: NativeCall[] = [];
+  foundIn.set(program, found);
   for (const file of program.getSourceFiles()) {
     if (
       file.isDeclarationFile ||

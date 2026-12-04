@@ -1,7 +1,8 @@
 import { watch } from "node:fs";
-import { dirname, relative } from "node:path";
+import { dirname, isAbsolute, relative } from "node:path";
 
-import type { Project } from "../build/project.ts";
+import { sourcesOf, type Project } from "../build/project.ts";
+import { messageOf } from "../errors.ts";
 
 /** Folders a save in never changes the core: tscore's own output, and installed packages. */
 export const ignored = /(^|[\\/])(\.tscore|node_modules)([\\/]|$)/;
@@ -21,13 +22,26 @@ export async function onSaves(
   let again = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const folder = dirname(first.entry);
+  const watched = new Set<string>();
+
+  /** Also watches the folders of the core's files outside its own, such as ../shared. */
+  function follow(project: Project) {
+    for (const file of sourcesOf(project)) {
+      const outside = relative(folder, file);
+      if (ignored.test(file) || !(outside.startsWith("..") || isAbsolute(outside))) continue;
+      const parent = dirname(file);
+      if (watched.has(parent)) continue;
+      watched.add(parent);
+      watch(parent, changed);
+    }
+  }
 
   async function next() {
     if (running) return void (again = true);
     running = true;
     do {
       again = false;
-      await runRound(project, round);
+      await runRound(project, round, follow);
       project = load;
     } while (again as boolean);
     running = false;
@@ -51,15 +65,16 @@ export async function onSaves(
 }
 
 /** One round, its error shown, and its project let go once the round and what it goes on with are done. */
-async function runRound(load: () => Project, round: Round) {
+async function runRound(load: () => Project, round: Round, follow: (project: Project) => void) {
   let project: Project | undefined;
   let after: Promise<void> | undefined;
   try {
     const started = performance.timeOrigin + performance.now();
     project = load();
+    follow(project);
     ({ after } = (await round(project, started)) ?? {});
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    console.error(messageOf(error));
   }
   if (after) void after.then(() => project?.dispose());
   else project?.dispose();
