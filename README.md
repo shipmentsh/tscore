@@ -181,10 +181,6 @@ export async function addNote(title: string) {
 | `answerNative`, `nextNative` | Fake native answers.   |
 | `clock`                      | Time you move by hand. |
 
-## Crypto
-
-`crypto.subtle` runs on each platform's own crypto: CryptoKit on Apple platforms, the JDK's on Android, .NET's on Windows and OpenSSL on Linux. It has SHA-1 and SHA-2, HMAC, AES-GCM, PBKDF2, HKDF, ECDSA and ECDH on P-256 and P-384, Ed25519, X25519, RSASSA-PKCS1-v1_5 and RSA-PSS, with keys in `raw`, `spki`, `pkcs8` and `jwk`. Anything else throws `NotSupportedError`, as Ed25519 does on Windows and Ed25519 and X25519 do before Android 13.
-
 ## What compiles
 
 Most TypeScript does, including npm packages such as zod, date-fns and TanStack Query. `eval`, `new Function` and `Proxy` don't. `tscore check` shows each one at its line, in your code and in your packages.
