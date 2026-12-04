@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "tscore dev",
-    "check": "vp check",
+    "check": "vp check core vite.config.ts",
     "test": "vp test"
   },
   "dependencies": {

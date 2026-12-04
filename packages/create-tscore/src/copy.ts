@@ -1,13 +1,13 @@
-import { manager, runs } from "./manager.ts";
+import { manager, runs, script } from "./manager.ts";
 
 const platforms = {
+  web: "Web",
   iphone: "iPhone",
+  android: "Android",
   ipad: "iPad",
   mac: "Mac",
-  android: "Android",
   windows: "Windows",
   linux: "Linux",
-  web: "Web",
 };
 const names = Object.keys(platforms).join(", ");
 
@@ -20,7 +20,7 @@ const line = (command: string, what: string) => `${command.padEnd(22)}  ${what}`
 
 /** Everything it says: the steps in order, then --help, then what goes wrong. */
 export const copy = {
-  intro: "Create an app on one TypeScript core",
+  intro: "Let's make an app with TScore",
   folder: { message: "What's the project called?", fallback: "my-app" },
   whichPlatforms: "Which platforms?",
   platforms,
@@ -31,13 +31,13 @@ export const copy = {
     keys: { ios: "i (iOS)", mac: "m (Mac)", android: "a (Android)" },
     dev: (keys: string[]) =>
       line(
-        `${manager} run dev`,
+        script("dev"),
         keys.length > 0 ? `press ${keys.join(" or ")}` : "runs the core for the app",
       ),
     windows: (app: string) => `start windows/${app}/${app}.csproj  (on Windows)`,
     linux: "cargo run --manifest-path linux/Cargo.toml  (on Linux)",
-    web: line(`cd web && ${manager} run dev`, "the web app, in your browser"),
-    test: line(`${manager} run test`, "the core's tests, in Vitest"),
+    web: line(`cd web && ${script("dev")}`, "the web app, in your browser"),
+    test: line(script("test"), "the core's tests, in Vitest"),
     setup: line(`${runs} tscore setup`, "once, before a device or release build"),
   },
   outro: "The core is in core/index.ts.",
@@ -45,7 +45,7 @@ export const copy = {
 
   help: `Usage: ${manager} create tscore [name]${manager === "npm" ? " --" : ""} [options]
 
-Makes an app on one TypeScript core. In a terminal it asks for what's left out.
+Makes a TScore app. In a terminal it asks for what's left out.
 
   --platforms  ${names} or all, comma-separated
   --id         The app's reverse domain name, like com.example.myapp

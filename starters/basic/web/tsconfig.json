@@ -9,7 +9,10 @@
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,
     "lib": ["esnext", "dom"],
-    "types": ["vinext/types", "node"]
+    "types": ["vinext/types", "node"],
+    "paths": {
+      "@core": ["../core/index.ts"]
+    }
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
   "exclude": ["node_modules"]

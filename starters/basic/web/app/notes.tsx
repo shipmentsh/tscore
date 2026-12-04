@@ -1,15 +1,14 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { addNote, notes } from "@core";
+import { useState, type SubmitEvent } from "react";
 import { useValue } from "tscore/react";
-
-import { addNote, notes } from "../../core/index.ts";
 
 export function Notes() {
   const list = useValue(notes);
   const [title, setTitle] = useState("");
 
-  async function add(event: FormEvent) {
+  async function add(event: SubmitEvent) {
     event.preventDefault();
     await addNote(title);
     setTitle("");

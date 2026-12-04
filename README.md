@@ -136,21 +136,21 @@ export async function addNote(title: string) {
 
 ### tscore
 
-| Name                                           | What it does                                                                        |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `state(initial, { keep?, private?, sample? })` | A value the UI shows. `keep` saves it, `private` hides it, `sample` fills previews. |
-| `input(initial)`                               | A value the UI sets, such as a text field.                                          |
-| `derived(() => ...)`                           | A value computed from others.                                                       |
-| `events<T>()`                                  | One-off happenings the UI listens to.                                               |
-| `action(fn, { calls })`                        | Runs repeated calls as `"latest"`, `"queue"` or `"parallel"`.                       |
-| `native<T>("name")`                            | An interface the app implements natively, such as Face ID.                          |
-| `background("name", fn)`                       | Work the platform runs in the background.                                           |
-| `export const grants`                          | What the core may reach: URLs, databases, secrets and folders.                      |
-| `system.active`, `system.online`               | Whether the app is in front and online.                                             |
-| `system.platform`, `system.appVersion`         | `ios`, `android`, `web` and so on, and the app's version.                           |
-| `system.locale`, `system.timeZone`             | Language and time zone, such as `en-GB` and `Europe/London`.                        |
-| `scheduler.yield()`                            | Lets waiting calls run during long work.                                            |
-| `/** @int */`                                  | A whole `number` outside the web.                                                   |
+| Name                                   | What it does                                                                                 |
+| -------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `state(initial, options)`              | A value the UI shows. Options: `keep` saves it, `private` hides it, `sample` fills previews. |
+| `input(initial)`                       | A value the UI sets, such as a text field.                                                   |
+| `derived(() => ...)`                   | A value computed from others.                                                                |
+| `events<T>()`                          | One-off happenings the UI listens to.                                                        |
+| `action(fn, { calls })`                | Runs repeated calls as `"latest"`, `"queue"` or `"parallel"`.                                |
+| `native<T>("name")`                    | An interface the app implements natively, such as Face ID.                                   |
+| `background("name", fn)`               | Work the platform runs in the background.                                                    |
+| `export const grants`                  | What the core may reach: URLs, databases, secrets and folders.                               |
+| `system.active`, `system.online`       | Whether the app is in front and online.                                                      |
+| `system.platform`, `system.appVersion` | `ios`, `android`, `web` and so on, and the app's version.                                    |
+| `system.locale`, `system.timeZone`     | Language and time zone, such as `en-GB` and `Europe/London`.                                 |
+| `scheduler.yield()`                    | Lets waiting calls run during long work.                                                     |
+| `/** @int */`                          | A whole `number` outside the web.                                                            |
 
 ### tscore/native
 
@@ -160,6 +160,18 @@ export async function addNote(title: string) {
 | `kv`                | Small strings, with AsyncStorage's names.                     |
 | `secrets`           | The Keychain or the platform's secret store.                  |
 | `files`             | Files at `app:/` paths.                                       |
+
+### tscore/react
+
+| Name              | What it does                                                                                                                       |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `useValue(value)` | A `state`, `input` or `derived` value in a component, which renders again when it changes. Server rendering shows its first value. |
+
+### tscore/vite
+
+| Name       | What it does                                         |
+| ---------- | ---------------------------------------------------- |
+| `tscore()` | The Vite plugin that saves `keep` values on the web. |
 
 ### tscore/testing
 
@@ -198,8 +210,7 @@ Most TypeScript does, including npm packages such as zod, date-fns and TanStack 
 | `tscore dev`                | Runs the core for the debug apps.                             |
 | `tscore state`              | Shows what the running app's core holds.                      |
 | `tscore call <fn>`          | Calls the running app's core.                                 |
-
-`tscore --help` lists every flag.
+| `tscore --help`             | Lists every command and flag.                                 |
 
 ## Develop
 

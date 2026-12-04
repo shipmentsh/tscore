@@ -7,7 +7,7 @@ export const notes = state<Note[]>([], {
   sample: [{ id: "1", title: "Buy milk" }],
 });
 
-export async function addNote(title: string): Promise<void> {
+export async function addNote(title: string) {
   if (title.trim() === "") return;
   notes.set([...notes.get(), { id: crypto.randomUUID(), title: title.trim() }]);
 }

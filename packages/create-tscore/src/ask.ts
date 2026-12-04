@@ -27,7 +27,7 @@ const askPlatforms = async (flag: string | undefined): Promise<Platform[]> => {
           await multiselect({
             message: copy.whichPlatforms,
             options: ALL.map((platform) => ({ value: platform, label: PLATFORMS[platform] })),
-            initialValues: ["iphone", "android"] as Platform[],
+            initialValues: ["web", "iphone", "android"] as Platform[],
             required: true,
           }),
         )
