@@ -224,12 +224,12 @@ try {
     }
     const dotnet = which("dotnet") ?? join(process.env.HOME!, ".dotnet", "dotnet");
     await run([dotnet, "build", "-v", "q", "-nologo", "-p:EnableWindowsTargeting=true", "csharp"]);
-    const check = [dotnet, "csharp/bin/Debug/net10.0/Check.dll", storage];
+    const check = [dotnet, "csharp/bin/Debug/net11.0/Check.dll", storage];
     process.stdout.write(await run(check));
     if (!(await run([...check, "again"])).includes("kept at start: 2"))
       throw new Error("the kept notes weren't read on the next start");
     console.log("ok: kept values are read at the next start");
-    await checkControl([dotnet, "csharp/bin/Debug/net10.0/Check.dll", fresh(), "linger"], []);
+    await checkControl([dotnet, "csharp/bin/Debug/net11.0/Check.dll", fresh(), "linger"], []);
   } else if (platform === "android") {
     const adb = findAdb();
     // As tscore dev builds it, with --dev.

@@ -28,8 +28,24 @@ const editPackage = (file: string, change: (pkg: Record<string, any>) => void) =
   edit(file, (text) => {
     const pkg = JSON.parse(text);
     change(pkg);
-    return `${JSON.stringify(pkg, null, 2)}\n`;
+    // In the order the app's formatter sorts package.json, so a new app passes its own check.
+    const sorted = Object.fromEntries(Object.entries(pkg).sort(([a], [b]) => rank(a) - rank(b)));
+    return `${JSON.stringify(sorted, null, 2)}\n`;
   });
+
+const order = [
+  "name",
+  "version",
+  "private",
+  "workspaces",
+  "type",
+  "scripts",
+  "dependencies",
+  "devDependencies",
+  "overrides",
+  "engines",
+];
+const rank = (key: string) => order.indexOf(key) >>> 0;
 
 /** The app's name and tscore from npm. A web app is a workspace, so one install sets up both. */
 const setPackage = ({ dir, folder, picks }: App) => {

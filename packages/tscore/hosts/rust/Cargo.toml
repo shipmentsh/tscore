@@ -2,7 +2,7 @@
 name = "tscore"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.95"
 license = "Apache-2.0"
 repository = "https://github.com/shipmentsh/tscore"
 homepage = "https://tscore.dev"
@@ -12,11 +12,11 @@ categories = ["gui", "api-bindings"]
 
 [dependencies]
 async-channel = "2"
-gio = "0.20"
-glib = "0.20"
-oo7 = "0.3"
+gio = "0.22"
+glib = "0.22"
+oo7 = { version = "0.7", default-features = false, features = ["async-std", "openssl_crypto"] }
 openssl = "0.10"
-rusqlite = "0.32"
+rusqlite = "0.43"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-soup = { package = "soup3", version = "0.7" }
+soup = { package = "soup3", version = "0.9" }

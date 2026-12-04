@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <!-- net10.0 runs the host's checks on a Mac or Linux; apps use the Windows target. -->
-    <TargetFrameworks>net10.0-windows10.0.19041.0;net10.0</TargetFrameworks>
+    <!-- net11.0 runs the host's checks on a Mac or Linux; apps use the Windows target. -->
+    <TargetFrameworks>net11.0-windows10.0.19041.0;net11.0</TargetFrameworks>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <IsAotCompatible>true</IsAotCompatible>
@@ -16,10 +16,10 @@
     <PackageProjectUrl>https://tscore.dev</PackageProjectUrl>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="10.0.15" />
-    <PackageReference Include="Microsoft.Win32.SystemEvents" Version="11.0.0" Condition="'$(TargetFramework)' != 'net10.0'" />
-    <PackageReference Include="SQLitePCLRaw.bundle_winsqlite3" Version="2.1.11" Condition="'$(TargetFramework)' != 'net10.0'" />
-    <PackageReference Include="SQLitePCLRaw.bundle_sqlite3" Version="2.1.11" Condition="'$(TargetFramework)' == 'net10.0'" />
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="11.0.0" />
+    <PackageReference Include="Microsoft.Win32.SystemEvents" Version="11.0.0" Condition="'$(TargetFramework)' != 'net11.0'" />
+    <PackageReference Include="SQLitePCLRaw.bundle_winsqlite3" Version="2.1.11" Condition="'$(TargetFramework)' != 'net11.0'" />
+    <PackageReference Include="SQLitePCLRaw.bundle_sqlite3" Version="2.1.11" Condition="'$(TargetFramework)' == 'net11.0'" />
   </ItemGroup>
   <ItemGroup>
     <None Include="build/TSCore.targets" Pack="true" PackagePath="buildTransitive/TSCore.targets" />

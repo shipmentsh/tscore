@@ -3,9 +3,9 @@ plugins {
 }
 
 dependencies {
-  compileOnly("com.android.tools.build:gradle-api:9.5.2")
-  compileOnly("com.android.tools.build:builder:9.5.2")
-  compileOnly("org.ow2.asm:asm-commons:9.9")
+  compileOnly("com.android.tools.build:gradle-api:9.5.3")
+  compileOnly("com.android.tools.build:builder:9.5.3")
+  compileOnly("org.ow2.asm:asm-commons:9.11.1")
 }
 
 /** The host the plugin adds from Maven has the npm package's version. */

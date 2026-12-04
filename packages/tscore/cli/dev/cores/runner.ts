@@ -55,7 +55,9 @@ export function newRunner(): Runner {
   child.on("exit", () => tell({ type: "process", pid, running: false }));
   child.on("error", () => {});
   return {
-    postMessage: (message) => void (child.connected && child.send(message)),
+    postMessage: (message) => {
+      if (child.connected) child.send(message);
+    },
     terminate: () => child.kill("SIGKILL"),
     onMessage: (listener) => child.on("message", listener),
     onError: (listener) =>

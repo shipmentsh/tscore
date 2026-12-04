@@ -20,7 +20,7 @@ dependencies {
   api("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
   api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
   api("com.squareup.okhttp3:okhttp:5.5.1")
-  compileOnly("androidx.compose.runtime:runtime:1.13.0")
+  compileOnly("androidx.compose.runtime:runtime:1.13.1")
   implementation("androidx.sqlite:sqlite-bundled:2.7.1")
   implementation("androidx.lifecycle:lifecycle-process:2.11.1")
 }

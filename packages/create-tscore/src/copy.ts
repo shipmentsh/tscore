@@ -16,7 +16,7 @@ export const listed = (items: string[]) =>
   items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 
 /** A command and what it does, lined up. */
-const line = (command: string, what: string) => `${command.padEnd(20)}${what}`;
+const line = (command: string, what: string) => `${command.padEnd(22)}  ${what}`;
 
 /** Everything it says: the steps in order, then --help, then what goes wrong. */
 export const copy = {

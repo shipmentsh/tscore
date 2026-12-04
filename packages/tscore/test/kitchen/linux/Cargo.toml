@@ -5,6 +5,6 @@ edition = "2024"
 publish = false
 
 [dependencies]
-glib = "0.20"
+glib = "0.22"
 serde = { version = "1", features = ["derive"] }
 tscore = { path = "../node_modules/tscore/hosts/rust" }

@@ -57,7 +57,9 @@ export function reachAndroid(name: string, port: number) {
     }
     child = spawn(command, ["track-devices"], { stdio: ["ignore", "pipe", "ignore"] });
     child.on("error", () => {});
-    child.on("close", () => void (stopping || setTimeout(track, 2000).unref()));
+    child.on("close", () => {
+      if (!stopping) setTimeout(track, 2000).unref();
+    });
     child.stdout!.setEncoding("utf8").on("data", read);
   }
   track();

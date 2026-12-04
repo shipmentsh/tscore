@@ -24,18 +24,15 @@ export type StateOptions<T> = {
   sample?: T;
 };
 
-export function state<T>(initial: T, options?: StateOptions<T>): State<T> {
-  void options;
+export function state<T>(initial: T, _options?: StateOptions<T>): State<T> {
   return new State<T>(initial);
 }
 
-export function input<T>(initial: T, options?: Pick<StateOptions<T>, "sample">): Input<T> {
-  void options;
+export function input<T>(initial: T, _options?: Pick<StateOptions<T>, "sample">): Input<T> {
   return new Input<T>(initial);
 }
 
-export function derived<T>(compute: () => T, options?: StateOptions<T>): Derived<T> {
-  void options;
+export function derived<T>(compute: () => T, _options?: StateOptions<T>): Derived<T> {
   return new Derived<T>(compute);
 }
 
@@ -51,8 +48,7 @@ export type ActionOptions = {
 };
 
 /** Marks a function the UI calls with its options. tscore build reads them; the function is unchanged. */
-export function action<F>(run: F, options?: ActionOptions): F {
-  void options;
+export function action<F>(run: F, _options?: ActionOptions): F {
   return run;
 }
 
