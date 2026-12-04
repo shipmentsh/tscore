@@ -1,6 +1,8 @@
 // Runs the kitchen core under a native host: builds the core for this machine, writes the host's API for it, and runs
 // the check program, which drives every kind of export end to end. node test/native.ts apple|linux|android|csharp
-// (csharp runs the C# host on a Mac, against the core built as a dylib with the DLL's two exports.)
+// (linux runs in a container when this machine isn't Linux; see linux.ts.)
+// (csharp runs the C# host against the core's DLL on Windows, and on a Mac against the core built as a dylib with the
+// DLL's two exports.)
 // With --dev, tscore dev runs the core in Node, and the host is built with a stand-in.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -16,6 +18,7 @@ import { devPort, runningDev } from "../cli/dev/reach.ts";
 import { dllFile } from "../cli/generate/turns.ts";
 import { run as runTool, which } from "../cli/tools.ts";
 import { startUsbmuxd } from "./cable.ts";
+import { inLinux } from "./linux.ts";
 
 const kitchen = join(import.meta.dirname, "kitchen");
 const tscore = [process.execPath, join(import.meta.dirname, "..", "cli", "index.ts")];
@@ -142,6 +145,8 @@ async function startDev() {
 }
 
 const [platform = "apple", ...options] = process.argv.slice(2);
+if (platform === "linux" && process.platform !== "linux")
+  process.exit(await inLinux(["packages/tscore/test/native.ts", ...process.argv.slice(2)]));
 const storage = mkdtempSync(join(tmpdir(), "tscore-kitchen-"));
 const cablePort = 47814;
 const usbmuxd =
@@ -198,20 +203,25 @@ try {
     );
   } else if (platform === "csharp") {
     const out = join(kitchen, ".tscore", "csharp");
-    await run([...tscore, "build", "--target", "macos", "--csharp", out, "--namespace", "Kitchen"]);
-    mkdirSync(out, { recursive: true });
-    writeFileSync(join(out, "kitchen_dll.c"), dllFile("kitchen"));
-    await run([
-      "clang",
-      "-shared",
-      "-I",
-      ".tscore/include/KitchenCoreC",
-      join(out, "kitchen_dll.c"),
-      "-Wl,-force_load,.tscore/macos-dev/libkitchen.a",
-      "-lc++",
-      "-o",
-      join(out, "libkitchen.dylib"),
-    ]);
+    const api = ["--csharp", out, "--namespace", "Kitchen"];
+    if (process.platform === "win32")
+      await run([...tscore, "build", "--target", "windows", ...api, "--dll", out]);
+    else {
+      await run([...tscore, "build", "--target", "macos", ...api]);
+      mkdirSync(out, { recursive: true });
+      writeFileSync(join(out, "kitchen_dll.c"), dllFile("kitchen"));
+      await run([
+        "clang",
+        "-shared",
+        "-I",
+        ".tscore/include/KitchenCoreC",
+        join(out, "kitchen_dll.c"),
+        "-Wl,-force_load,.tscore/macos-dev/libkitchen.a",
+        "-lc++",
+        "-o",
+        join(out, "libkitchen.dylib"),
+      ]);
+    }
     const dotnet = which("dotnet") ?? join(process.env.HOME!, ".dotnet", "dotnet");
     await run([dotnet, "build", "-v", "q", "-nologo", "-p:EnableWindowsTargeting=true", "csharp"]);
     const check = [dotnet, "csharp/bin/Debug/net10.0/Check.dll", storage];

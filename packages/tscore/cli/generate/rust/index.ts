@@ -1,7 +1,7 @@
 // Writes a core's Rust API for GTK 4: serde types, a GObject for the core and one per screen model whose properties
 // notify, async actions each with an ActionStatus, and a trait per native interface the app implements.
 import type { Model, Surface, TypeRef } from "../../surface/types.ts";
-import { budgetsOf, coreHolder, keptOf } from "../language.ts";
+import { budgetsOf, coreHolder, keptOf, type ApiOptions } from "../language.ts";
 import type { Copies } from "./members.ts";
 import { modelObject } from "./model.ts";
 import { args, bare, comment, param, snake } from "./names.ts";
@@ -9,15 +9,7 @@ import { nativeInterface, serve } from "./natives.ts";
 import { gobject } from "./object.ts";
 import { namedType } from "./types.ts";
 
-type Options = {
-  name: string;
-  className: string;
-  grants: string[];
-  source: string;
-  dev?: { folder: string; parts: Record<string, string> };
-};
-
-export function rustFile(surface: Surface, options: Options): string {
+export function rustFile(surface: Surface, options: ApiOptions): string {
   const { name, className } = options;
   const enums = new Set(
     surface.types.filter((type) => type.kind === "enum").map((type) => type.name),
@@ -61,7 +53,7 @@ ${surface.models.map((model) => modelObject(model, copies)).join("\n")}`;
 }
 
 /** new and with_handlers: they start the engine with the core's library, its kept values and the app's natives. */
-function initializer(surface: Surface, options: Options): string {
+function initializer(surface: Surface, options: ApiOptions): string {
   const { name } = options;
   const natives = surface.natives.map(
     (native) => `${snake(native.id)}: impl ${native.interfaceName}`,
@@ -96,7 +88,7 @@ ${surface.natives.length ? serve(surface.natives) : ""}        let _ = core.imp(
 }
 
 /** A debug build's dev settings, for tscore dev. */
-function dev(options: Options): string {
+function dev(options: ApiOptions): string {
   if (!options.dev) return "None";
   const parts = Object.entries(options.dev.parts).map(
     ([part, digest]) => `("${part}", "${digest}")`,

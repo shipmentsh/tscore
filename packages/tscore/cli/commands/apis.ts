@@ -1,5 +1,5 @@
 import type { Values } from "../args.ts";
-import { writeCSharp, writeKotlin, writeRust, writeSwift } from "../build/apis.ts";
+import { writeApi } from "../build/apis.ts";
 import type { Project } from "../build/project.ts";
 import { fail } from "../errors.ts";
 import type { Surface } from "../surface/types.ts";
@@ -12,16 +12,16 @@ export function writeApis(
   dev: boolean,
   wrote: (file: string) => void = () => {},
 ) {
-  if (values.swift) wrote(writeSwift(project, surface, values.swift, dev));
+  if (values.swift) wrote(writeApi(project, surface, "swift", values.swift, dev));
   if (values.kotlin) {
     const kotlinPackage =
       values.package ?? fail("--kotlin needs --package, the Kotlin package for the API", "usage");
-    wrote(writeKotlin(project, surface, values.kotlin, kotlinPackage, dev));
+    wrote(writeApi(project, surface, "kotlin", values.kotlin, dev, kotlinPackage));
   }
   if (values.csharp) {
     const namespace =
       values.namespace ?? fail("--csharp needs --namespace, the C# namespace for the API", "usage");
-    wrote(writeCSharp(project, surface, values.csharp, namespace, dev));
+    wrote(writeApi(project, surface, "csharp", values.csharp, dev, namespace));
   }
-  if (values.rust) wrote(writeRust(project, surface, values.rust, dev));
+  if (values.rust) wrote(writeApi(project, surface, "rust", values.rust, dev));
 }

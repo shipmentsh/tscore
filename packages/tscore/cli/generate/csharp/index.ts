@@ -1,7 +1,7 @@
 // Writes a core's C# API for WinUI 3 (or WPF): records, a class for the core and one per screen model whose properties
 // raise PropertyChanged on the UI thread, async methods each with an ActionStatus, and an interface per native interface.
 import type { Model, Surface } from "../../surface/types.ts";
-import { budgetsOf, coreHolder, identifier, keptOf, pascal } from "../language.ts";
+import { budgetsOf, coreHolder, identifier, keptOf, pascal, type ApiOptions } from "../language.ts";
 import { jsonContext } from "./json.ts";
 import { common, members } from "./members.ts";
 import { modelClass } from "./model.ts";
@@ -9,14 +9,7 @@ import { args, comment, local, param } from "./names.ts";
 import { nativeInterface, provide } from "./natives.ts";
 import { namedType } from "./types.ts";
 
-type Options = {
-  name: string;
-  className: string;
-  namespace: string;
-  grants: string[];
-  source: string;
-  dev?: { folder: string; parts: Record<string, string> };
-};
+type Options = ApiOptions & { namespace: string };
 
 export function csharpFile(surface: Surface, options: Options): string {
   const { className } = options;

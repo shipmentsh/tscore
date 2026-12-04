@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The kitchen core under the C# host, on a Mac or Linux: node test/native.ts csharp builds the core as a shared library and runs this. -->
+  <!-- The kitchen core under the C# host, on Windows or a Mac: node test/native.ts csharp builds the core as a shared library and runs this. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
@@ -10,6 +10,6 @@
   <ItemGroup>
     <ProjectReference Include="../../../hosts/csharp/TSCore.csproj" />
     <Compile Include="../.tscore/csharp/*.cs" />
-    <Content Include="../.tscore/csharp/libkitchen.*" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
+    <Content Include="../.tscore/csharp/*kitchen.dll;../.tscore/csharp/libkitchen.*" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

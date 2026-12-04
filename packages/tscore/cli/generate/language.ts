@@ -1,6 +1,16 @@
 // What the generators share: names, docs, and the parts of the surface each language writes.
 import type { Fn, Stream, Surface, TypeRef, Value } from "../surface/types.ts";
 
+/** What every language's API is written from. dev is a debug build's: where it reloads from, and the API it was built
+ * against, whole and by export. */
+export type ApiOptions = {
+  name: string;
+  className: string;
+  grants: string[];
+  source: string;
+  dev?: { folder: string; api: string; parts: Record<string, string> };
+};
+
 /** What the core's class and each screen model's have. */
 export type Holder = { values: Value[]; events: Stream[]; functions: Fn[] };
 

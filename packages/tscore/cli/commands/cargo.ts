@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 import type { Values } from "../args.ts";
-import { writeRust } from "../build/apis.ts";
+import { writeApi } from "../build/apis.ts";
 import { buildAppCore, standsIn } from "../build/app-core.ts";
 import { loadProject, sourcesOf } from "../build/project.ts";
 import { reloadFolder } from "../dev/reach.ts";
@@ -18,7 +18,7 @@ export async function cargo(values: Values, [entry]: string[]) {
     values.rust ??
     process.env.OUT_DIR ??
     fail("tscore cargo runs in a build.rs, where cargo sets OUT_DIR", "usage");
-  writeRust(project, surface, rustDir, dev);
+  writeApi(project, surface, "rust", rustDir, dev);
   const archive = await buildAppCore(project, surface, "linux", dev);
   console.log(`cargo:rustc-link-search=native=${dirname(archive)}`);
   console.log(`cargo:rustc-link-lib=static=${basename(archive).replace(/^lib|\.a$/g, "")}`);

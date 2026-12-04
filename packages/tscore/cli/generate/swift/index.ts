@@ -1,7 +1,7 @@
 // Writes the Swift API for a core: its types, an @Observable class with its values and actions, a class per screen
 // model, and a protocol per native interface the app implements.
 import type { Model, Surface } from "../../surface/types.ts";
-import { budgetsOf, coreHolder, identifier, keptOf } from "../language.ts";
+import { budgetsOf, coreHolder, identifier, keptOf, type ApiOptions } from "../language.ts";
 import {
   action,
   actionClass,
@@ -16,16 +16,7 @@ import { comment, name, param, typeName } from "./names.ts";
 import { nativeInterface, provide } from "./natives.ts";
 import { namedType } from "./types.ts";
 
-type Options = {
-  name: string;
-  className: string;
-  module: string;
-  grants: string[];
-  source: string;
-  reload?: string;
-  api?: string;
-  parts?: Record<string, string>;
-};
+type Options = ApiOptions & { module: string };
 
 export function swiftFile(surface: Surface, options: Options): string {
   const { className } = options;
@@ -106,15 +97,15 @@ ${start(options)}
 
 /** A debug build starts in tscore dev while it runs, and on a simulator or Mac watches for reloads. */
 function start(options: Options): string {
-  if (!options.reload) return "    engine.start()";
-  const parts = Object.entries(options.parts ?? {}).map(
+  if (!options.dev) return "    engine.start()";
+  const parts = Object.entries(options.dev.parts).map(
     ([part, digest]) => `${JSON.stringify(part)}: "${digest}"`,
   );
   return `    #if DEBUG
-    let reload = ${JSON.stringify(options.reload)}
+    let reload = ${JSON.stringify(options.dev.folder)}
     engine.start(dev: reload, api: [${parts.join(", ")}])
     #if targetEnvironment(simulator) || os(macOS)
-    engine.watchReloads(at: reload, api: ${JSON.stringify(options.api)})
+    engine.watchReloads(at: reload, api: ${JSON.stringify(options.dev.api)})
     engine.serveControl(at: reload)
     #endif
     #else

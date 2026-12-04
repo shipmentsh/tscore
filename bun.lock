@@ -28,7 +28,7 @@
         "tscore": "dist/index.mjs",
       },
       "dependencies": {
-        "@scriptc/threads": "0.4.17",
+        "@scriptc/threads": "0.5.0",
         "tsc-ts": "0.1.5",
       },
       "devDependencies": {
@@ -173,7 +173,7 @@
 
     "@polka/url": ["@polka/url@1.0.0-next.29", "", {}, "sha512-wwQAWhWSuHaag8c4q/KN/vCoeOJYshAIvMQwD4GpSb3OiZklFfvAgmj0VCBBImRpuF/aFgIRzllXlVX93Jevww=="],
 
-    "@scriptc/threads": ["@scriptc/threads@0.4.17", "", {}, "sha512-cNfbhMU/UWAscYIJJKfsN/mWyKIDx+2S5H6Uz0hxG+TnD9qWNhvfJ+K3yESW6Va7xjF1ktZ7U6ndF0tFbmpyKA=="],
+    "@scriptc/threads": ["@scriptc/threads@0.5.0", "", {}, "sha512-uVX5u6xF4By4x2TklW1PoVFtKboSjoEZF/Jei+Oa5WAaTBXlvRuQzf0mr4FWeF0BfTorcWdnAH8I4eH3z6M8AQ=="],
 
     "@tanstack/query-core": ["@tanstack/query-core@5.108.4", "", {}, "sha512-2Ks5dlLWz4eXJrthOyG0qW3SLt3xx0RrQmAmN0rnmogiaaOYuWiAe6HAm9KE2b2v8nig+vraNz8fsfZ6fF6zFg=="],
 

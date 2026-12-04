@@ -149,14 +149,14 @@ Most TypeScript does, including npm packages such as zod, date-fns and TanStack 
 
 ## Commands
 
-| Command                     | What it does                                         |
-| --------------------------- | ---------------------------------------------------- |
-| `tscore setup`              | Builds scriptc once per machine, for release builds. |
-| `tscore check`              | Shows what won't compile.                            |
-| `tscore build --target <t>` | Compiles the core for a platform.                    |
-| `tscore dev`                | Runs the core for the debug apps.                    |
-| `tscore state`              | Shows what the running app's core holds.             |
-| `tscore call <fn>`          | Calls the running app's core.                        |
+| Command                     | What it does                                       |
+| --------------------------- | -------------------------------------------------- |
+| `tscore setup`              | Gets scriptc once per machine, for release builds. |
+| `tscore check`              | Shows what won't compile.                          |
+| `tscore build --target <t>` | Compiles the core for a platform.                  |
+| `tscore dev`                | Runs the core for the debug apps.                  |
+| `tscore state`              | Shows what the running app's core holds.           |
+| `tscore call <fn>`          | Calls the running app's core.                      |
 
 `tscore --help` lists every flag.
 

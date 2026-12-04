@@ -42,7 +42,8 @@ export const usage = `tscore: one TypeScript core, compiled to native, under Swi
                                           name (or model.name, like 1.view), that value in full
   tscore call <fn> [args] [--model <id>] [--android]
                                           call the running debug app's core, args as a JSON array
-  tscore setup                            build the pinned, patched scriptc into ~/.tscore, once per machine
+  tscore setup                            put the pinned, patched scriptc into ~/.tscore, once per machine:
+                                          downloaded where it's prebuilt, else built
 
 The entry defaults to core/index.ts in the nearest folder with a package.json.`;
 

@@ -20,7 +20,7 @@ Node 24 or later, and bun to install:
 
 ```sh
 bun install                               # also builds the CLI into packages/tscore/dist
-node packages/tscore/cli/index.ts setup   # builds scriptc 0.4.17 with the patches into ~/.tscore, once
+node packages/tscore/cli/index.ts setup   # puts scriptc 0.5.0 with the patches into ~/.tscore, once
 ```
 
 `TSCORE_SCRIPTC` pointing at a scriptc build's `packages/cli/dist/main.js` overrides the install, for working on the patches.
@@ -32,8 +32,10 @@ bun run test                                # runtime, surface and starter tests
 node packages/tscore/test/native.ts apple   # the kitchen core under the Swift host: Mac, then the iOS simulator
 node packages/tscore/test/native.ts android # under the Kotlin host, on a running emulator
 node packages/tscore/test/native.ts csharp  # under the C# host
-node packages/tscore/test/native.ts linux   # under the Rust host, on Linux
+node packages/tscore/test/native.ts linux   # under the Rust host
 ```
+
+`apple` needs a Mac with Xcode. `csharp` runs on Windows against the core's DLL, from a Developer Command Prompt for Visual Studio, or on a Mac against the core built as a dylib. `android` runs wherever the Android SDK does. `linux` runs on Linux, or elsewhere in a Debian container ([`test/linux.Dockerfile`](packages/tscore/test/linux.Dockerfile)): Apple's [container](https://github.com/apple/container) on a Mac that has it, otherwise Docker or Podman. CI runs every one.
 
 With `--dev`, each runs the same checks with the core in `tscore dev`, then saves it and checks the reload. On a Mac it does that once more as an iPhone on a cable would, through a usbmuxd of its own ([`test/cable.ts`](packages/tscore/test/cable.ts)).
 

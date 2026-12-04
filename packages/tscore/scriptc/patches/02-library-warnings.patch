@@ -1,0 +1,886 @@
+Library builds report warnings.
+
+A library build reports the warnings an executable build does: settings the build does not use, type patches that did
+not apply, statements that throw when they run, conversions that copy, key orders and performance warnings.
+--no-copy-warning, --no-key-order-warning and --no-dynamic-tier-warning leave theirs out, as they do for an executable.
+The library caches keep the warnings, with the texts of the warned files that differ from the files on disk (the stamp's
+version goes to 3), and move them with the IR on a semantic hit. The CLI prints them the same way. With
+--print=diagnostics it writes them in the JSON envelope instead, which names the archive in artifact and the contract
+sidecar in sidecar; a library build refuses every other print kind. Upstream candidate.
+
+diff --git a/docs/content/docs/cli.mdx b/docs/content/docs/cli.mdx
+index 0aae3e44..15f1920f 100644
+--- a/docs/content/docs/cli.mdx
++++ b/docs/content/docs/cli.mdx
+@@ -79,7 +79,7 @@ Different output kinds accumulate in `.scriptc/`; rebuilding a kind updates its
+ 
+ ### Library mode
+ 
+-`scriptc build --lib --profile <profile.json>` compiles the entry module named in a library profile into a static archive (`<name>.lib.a`) that a host application links, or into a Wasm reactor (`<name>.wasm`) on `wasm32-wasi`. The profile declares the exported functions and their symbols. Library builds take no input file and don't accept `--emit`, `--print`, `--optimization`, `--strip`, `--ffi`, `--npm-static`, or `--define`; the profile controls emission and optimization. See [WebAssembly Modules](/docs/wasm) for a complete profile and [iOS and Android](/docs/platforms#ios-and-android-arm64-library-mode) for mobile targets.
++`scriptc build --lib --profile <profile.json>` compiles the entry module named in a library profile into a static archive (`<name>.lib.a`) that a host application links, or into a Wasm reactor (`<name>.wasm`) on `wasm32-wasi`. The profile declares the exported functions and their symbols. Library builds take no input file and don't accept `--emit`, `--optimization`, `--strip`, `--ffi`, `--npm-static`, or `--define`; the profile controls emission and optimization. A library build reports the warnings an executable build does, and `--print=diagnostics` writes them as the JSON diagnostics envelope, with the archive or Wasm module in `artifact` and the contract sidecar, when the profile declares one, in `sidecar`. See [WebAssembly Modules](/docs/wasm) for a complete profile and [iOS and Android](/docs/platforms#ios-and-android-arm64-library-mode) for mobile targets.
+ 
+ ## scriptc run
+ 
+@@ -138,7 +138,7 @@ Serves the other commands as tools to an AI agent over the [Model Context Protoc
+ 
+ Each command is one tool: `scriptc_build`, `scriptc_run`, `scriptc_coverage`, `scriptc_build_lib`, `scriptc_types_patch`, `scriptc_types_list`, `scriptc_cache_warm`, and `scriptc_merge_profiles`. A tool takes the command's arguments by name, with hyphens as underscores, such as `{ "file": "fib.ts", "npm_static": ["auto"], "keep_llvm": false }`, and runs that command as a child process of the same compiler. Relative paths resolve against the directory the server started in.
+ 
+-`scriptc_build` and `scriptc_coverage` return the JSON diagnostics envelope of `--print=diagnostics`; the other tools return the command's exit status and output. `scriptc_run` runs the program with its stdin closed. The server runs at most four tool calls at once, keeps the first 8 MiB of each output stream, and stops a call's processes when the call is cancelled, runs longer than ten minutes, or the server receives SIGTERM or SIGINT. `scriptc_run` executes the program it compiles, so an agent connected to the server can run any code the signed-in user can.
++`scriptc_build`, `scriptc_build_lib`, and `scriptc_coverage` return the JSON diagnostics envelope of `--print=diagnostics`; the other tools return the command's exit status and output. `scriptc_run` runs the program with its stdin closed. The server runs at most four tool calls at once, keeps the first 8 MiB of each output stream, and stops a call's processes when the call is cancelled, runs longer than ten minutes, or the server receives SIGTERM or SIGINT. `scriptc_run` executes the program it compiles, so an agent connected to the server can run any code the signed-in user can.
+ 
+ ## Options
+ 
+@@ -150,7 +150,7 @@ Each command is one tool: `scriptc_build`, `scriptc_run`, `scriptc_coverage`, `s
+   <dd>Select the primary artifact: serialized typed IR (<code>ir</code>), textual LLVM IR (<code>llvm</code>), assembly (<code>asm</code>), a relocatable object (<code>obj</code>), or an executable (<code>exe</code>, the default). Every kind except <code>exe</code> is produced without an external compiler, linker, or SDK. Assembly and object output is compiled as one module; only executables are divided into partitions that compile in parallel (see <a href="/docs/how-it-works#build-parallelism">Build parallelism</a>).</dd>
+ 
+   <dt><code>--print &lt;native-link-info|diagnostics&gt;</code></dt>
+-  <dd><code>native-link-info</code>: build an object (equivalent to <code>--emit=obj</code>) and print its machine-readable external link recipe as JSON instead of printing the artifact path. The document names the exact installed precompiled runtime pack and all link inputs, but does not invoke a linker. <code>diagnostics</code>: for <code>build</code> and <code>coverage</code>, print the versioned JSON diagnostics document described in <a href="/docs/coverage#machine-readable-diagnostics">Coverage Reports</a> instead of the human output.</dd>
++  <dd><code>native-link-info</code>: build an object (equivalent to <code>--emit=obj</code>) and print its machine-readable external link recipe as JSON instead of printing the artifact path. The document names the exact installed precompiled runtime pack and all link inputs, but does not invoke a linker. <code>diagnostics</code>: for <code>build</code>, including <code>build --lib</code>, and <code>coverage</code>, print the versioned JSON diagnostics document described in <a href="/docs/coverage#machine-readable-diagnostics">Coverage Reports</a> instead of the human output. Library builds accept only <code>diagnostics</code>.</dd>
+ 
+   <dt><code>--fail-on &lt;blockers|divergences|dynamic|dynamic-slots|type-claims&gt;</code></dt>
+   <dd>Coverage only. Exit with status 1 when the entry has blockers that would fail a build, with <code>divergences</code>, also when it has Node divergence warnings, with <code>dynamic</code>, also when it has the <code>SC6101</code> warning for untyped code that likely runs often, with <code>dynamic-slots</code>, also when it has <a href="/docs/coverage#dynamic-slots">dynamic slots</a> (<code>SC6104</code>), or with <code>type-claims</code>, also when it has <a href="/docs/coverage#type-claims">type claims</a>. See <a href="/docs/coverage#gating-builds-and-ci">Gating builds and CI</a>.</dd>
+diff --git a/docs/content/docs/coverage.mdx b/docs/content/docs/coverage.mdx
+index 87d4a954..ebefe582 100644
+--- a/docs/content/docs/coverage.mdx
++++ b/docs/content/docs/coverage.mdx
+@@ -440,7 +440,7 @@ For editors, CI annotations, and other tools, `scriptc coverage --print=diagnost
+     </tr>
+     <tr>
+       <td><code>success</code></td>
+-      <td>Coverage: no blockers on the entry path (and, with <code>--fail-on=divergences</code>, no divergences). Build: an artifact was produced, named by <code>artifact</code>.</td>
++      <td>Coverage: no blockers on the entry path (and, with <code>--fail-on=divergences</code>, no divergences). Build: an artifact was produced, named by <code>artifact</code>. A library build whose profile declares a contract sidecar also names it in <code>sidecar</code>.</td>
+     </tr>
+     <tr>
+       <td><code>phase</code></td>
+diff --git a/packages/compiler/src/cli/command.test.ts b/packages/compiler/src/cli/command.test.ts
+index 4d383fd6..4d52ee6e 100644
+--- a/packages/compiler/src/cli/command.test.ts
++++ b/packages/compiler/src/cli/command.test.ts
+@@ -172,7 +172,7 @@ const REFUSALS: Record<string, { every?: string; by?: Partial<Record<CliOptionNa
+   },
+   "build-lib": {
+     every:
+-      "scriptc build --lib takes no --backend/--emit/--print/--optimization/--strip/--static/--windows-subsystem/--detached-exit/--large-pages/--stdout-buffering/--exceptions/--target-cpu/--cpu-dispatch/--profile-generate/--profile-use/--npm-static/--define/--ffi/--external-types/--tier/--explain-dynamic: the profile pins the emission and optimization, npm imports are judged automatically, --define and outbound FFI belong to executable builds, external type mappings belong to coverage, and library artifacts are static-tier only",
++      "scriptc build --lib takes no --backend/--emit/--optimization/--strip/--static/--windows-subsystem/--detached-exit/--large-pages/--stdout-buffering/--exceptions/--target-cpu/--cpu-dispatch/--profile-generate/--profile-use/--npm-static/--define/--ffi/--external-types/--tier/--explain-dynamic: the profile pins the emission and optimization, npm imports are judged automatically, --define and outbound FFI belong to executable builds, external type mappings belong to coverage, and library artifacts are static-tier only",
+     by: { sparse: MERGE_ONLY, range: TYPES_PATCH_ONLY, "dry-run": TYPES_PATCH_ONLY, ...LOWERED },
+   },
+   "types-patch": { by: LOWERED },
+@@ -354,3 +354,72 @@ test("no command or fast path lists options by hand", () => {
+       "CLI_FAST_PATHS (cli/usage.ts), and ask firstUnacceptedOption or firstCliOptionOutside",
+   ).toEqual(allowed);
+ });
++
++test("build --lib --print=diagnostics writes the library's warnings as the JSON envelope", async () => {
++  let stdout = "";
++  vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
++    stdout += String(chunk);
++    return true;
++  });
++  const helper = join(scratch, "helper.js");
++  const text = "export function run() {\n  return eval('5');\n}\n";
++  const host = {
++    version: () => "0.0.0-test",
++    compileLibrary: async () => ({
++      ok: true,
++      archivePath: join(scratch, "lib.a"),
++      llvmPath: join(scratch, "lib.ll"),
++      backend: "llvm",
++      sidecarPath: join(scratch, "lib.a.contract.json"),
++      warnings: [
++        {
++          code: "SC6012",
++          message: "eval throws when it runs",
++          loc: { file: helper, start: text.indexOf("eval"), end: text.indexOf(";") },
++        },
++        {
++          code: "SC6001",
++          message: "the conversion copies",
++          loc: { file: helper, start: 0, end: 6 },
++        },
++      ],
++      warningTexts: new Map([[helper, text]]),
++    }),
++  } as unknown as CliHost;
++  const profile = `--profile=${join(scratch, "profile.json")}`;
++  const envelope = async (...options: string[]) => {
++    stdout = "";
++    expect(await runCli(["build", "--lib", profile, "--print=diagnostics", ...options], host)).toBe(
++      0,
++    );
++    return JSON.parse(stdout) as {
++      success: boolean;
++      artifact: string;
++      sidecar: string;
++      diagnostics: { code: string }[];
++    };
++  };
++  const full = await envelope();
++  expect(full.success).toBe(true);
++  expect(full.artifact).toBe(join(scratch, "lib.a"));
++  expect(full.sidecar).toBe(join(scratch, "lib.a.contract.json"));
++  expect(full.diagnostics).toEqual([
++    expect.objectContaining({
++      code: "SC6012",
++      severity: "warning",
++      file: helper,
++      line: 2,
++      column: 10,
++    }),
++    expect.objectContaining({ code: "SC6001", severity: "warning" }),
++  ]);
++  // The options that silence a warning do so for a library as for an executable.
++  const quiet = await envelope("--no-copy-warning");
++  expect(quiet.diagnostics.map((d) => d.code)).toEqual(["SC6012"]);
++});
++
++test("build --lib prints only diagnostics", async () => {
++  expect(await dispatch([...COMMAND_LINES["build-lib"]![0], "--print=native-link-info"])).toEqual({
++    refused: 'unknown print kind "native-link-info" for build --lib (supported: diagnostics)',
++  });
++});
+diff --git a/packages/compiler/src/cli/command.ts b/packages/compiler/src/cli/command.ts
+index 3680f351..276b4bb0 100644
+--- a/packages/compiler/src/cli/command.ts
++++ b/packages/compiler/src/cli/command.ts
+@@ -270,9 +270,14 @@ async function main(args: string[], host: CliHost): Promise<number> {
+     }
+     if (firstUnacceptedOption("build-lib", values) !== undefined) {
+       fail(
+-        "scriptc build --lib takes no --backend/--emit/--print/--optimization/--strip/--static/--windows-subsystem/--detached-exit/--large-pages/--stdout-buffering/--exceptions/--target-cpu/--cpu-dispatch/--profile-generate/--profile-use/--npm-static/--define/--ffi/--external-types/--tier/--explain-dynamic: the profile pins the emission and optimization, npm imports are judged automatically, --define and outbound FFI belong to executable builds, external type mappings belong to coverage, and library artifacts are static-tier only",
++        "scriptc build --lib takes no --backend/--emit/--optimization/--strip/--static/--windows-subsystem/--detached-exit/--large-pages/--stdout-buffering/--exceptions/--target-cpu/--cpu-dispatch/--profile-generate/--profile-use/--npm-static/--define/--ffi/--external-types/--tier/--explain-dynamic: the profile pins the emission and optimization, npm imports are judged automatically, --define and outbound FFI belong to executable builds, external type mappings belong to coverage, and library artifacts are static-tier only",
+       );
+     }
++    if (values.print !== undefined && values.print !== "diagnostics")
++      fail(
++        `unknown print kind "${values.print}" for build --lib (supported: diagnostics)\n\n${USAGE}`,
++      );
++    const printDiagnostics = values.print === "diagnostics";
+     const profilePath = resolve(profileArg);
+     const libOutDir = values.out
+       ? dirname(resolve(values.out))
+@@ -284,8 +289,19 @@ async function main(args: string[], host: CliHost): Promise<number> {
+       emitIr: values["emit-ir"],
+       sanitize: values.sanitize,
+     });
++    const color = process.stderr.isTTY ?? false;
+     if (!result.ok) {
+-      const color = process.stderr.isTTY ?? false;
++      if (printDiagnostics) {
++        const envelope = buildEnvelope({
++          compilerVersion: host.version(),
++          entry: profilePath,
++          ok: false,
++          diagnostics: result.diagnostics,
++          sourceTexts: result.sourceTexts,
++        });
++        process.stdout.write(`${JSON.stringify(envelope, null, 2)}\n`);
++        return 1;
++      }
+       process.stderr.write(
+         renderDiagnostics(result.diagnostics, result.sourceTexts, { color }) + "\n",
+       );
+@@ -294,6 +310,27 @@ async function main(args: string[], host: CliHost): Promise<number> {
+       return 1;
+     }
+     if (!values["keep-llvm"]) rmSync(result.llvmPath, { force: true });
++    const warnings = buildWarnings(result.warnings, {
++      dynamicTier: values["dynamic-tier-warning"] !== false,
++      copy: values["copy-warning"] !== false,
++      keyOrder: values["key-order-warning"] !== false,
++    });
++    if (printDiagnostics) {
++      const envelope = buildEnvelope({
++        compilerVersion: host.version(),
++        entry: profilePath,
++        ok: true,
++        artifact: result.archivePath,
++        ...(result.sidecarPath === undefined ? {} : { sidecar: result.sidecarPath }),
++        diagnostics: [],
++        warnings,
++        sourceTexts: result.warningTexts,
++      });
++      process.stdout.write(`${JSON.stringify(envelope, null, 2)}\n`);
++      return 0;
++    }
++    if (warnings.length > 0)
++      process.stderr.write(renderBuildWarnings(warnings, result.warningTexts, { color }) + "\n");
+     process.stdout.write(`${result.archivePath}\n`);
+     // The contract sidecar rides the same invocation when the profile
+     // declares one — name it so the embedder's tooling knows where to look.
+diff --git a/packages/compiler/src/cli/usage.ts b/packages/compiler/src/cli/usage.ts
+index 1d4130d6..acd21b0c 100644
+--- a/packages/compiler/src/cli/usage.ts
++++ b/packages/compiler/src/cli/usage.ts
+@@ -855,16 +855,20 @@ export const CLI_COMMANDS: readonly CliCommand[] = [
+       },
+     ],
+     positionals: [],
+-    options: ["profile", "out", "emit-ir", "sanitize", "keep-llvm"],
+-    toleratedOptions: [
+-      "libnode",
+-      "shape-overlay",
+-      "provenance-sources",
++    options: [
++      "profile",
++      "out",
++      "emit-ir",
++      "sanitize",
++      "keep-llvm",
++      "print",
+       "dynamic-tier-warning",
+-      "wasm",
++      "copy-warning",
++      "key-order-warning",
+     ],
++    toleratedOptions: ["libnode", "shape-overlay", "provenance-sources", "wasm"],
+     requiredOptions: ["profile"],
+-    diagnostics: false,
++    diagnostics: true,
+     effect: "write",
+   },
+   {
+diff --git a/packages/compiler/src/compile-types.ts b/packages/compiler/src/compile-types.ts
+index bda3c0f2..06ea26eb 100644
+--- a/packages/compiler/src/compile-types.ts
++++ b/packages/compiler/src/compile-types.ts
+@@ -260,6 +260,12 @@ export type CompileLibraryResult =
+       backend: "llvm";
+       irPath?: string;
+       sidecarPath?: string;
++      /** The warnings an executable build reports (divergences and
++       * performance warnings, among them each statement deferred to run time;
++       * unused settings; type patches that did not apply), and the texts of
++       * the files they point into. */
++      warnings: ScrDiagnostic[];
++      warningTexts: Map<string, string>;
+     }
+   | { ok: false; diagnostics: ScrDiagnostic[]; sourceTexts: Map<string, string> };
+ 
+diff --git a/packages/compiler/src/diagnostics/envelope.ts b/packages/compiler/src/diagnostics/envelope.ts
+index 4e24c058..fd6ef7a4 100644
+--- a/packages/compiler/src/diagnostics/envelope.ts
++++ b/packages/compiler/src/diagnostics/envelope.ts
+@@ -240,6 +240,9 @@ export interface DiagnosticsEnvelope {
+   };
+   /** build only: the produced artifact path. */
+   artifact?: string;
++  /** build --lib only, when the profile declares one: the contract sidecar
++   * written beside the archive. */
++  sidecar?: string;
+   /** coverage only, when there are any: the checked dynamic slots
+    * (localized failure, SC6104). */
+   dynamicSlots?: (SourcePosition & {
+@@ -552,6 +555,7 @@ export function buildEnvelope(opts: {
+   entry: string;
+   ok: boolean;
+   artifact?: string;
++  sidecar?: string;
+   diagnostics: readonly ScrDiagnostic[];
+   warnings?: readonly ScrDiagnostic[];
+   sourceTexts?: ReadonlyMap<string, string>;
+@@ -588,6 +592,7 @@ export function buildEnvelope(opts: {
+           ? "native"
+           : "compile",
+     ...(opts.artifact === undefined ? {} : { artifact: opts.artifact }),
++    ...(opts.sidecar === undefined ? {} : { sidecar: opts.sidecar }),
+     groups,
+     diagnostics: located,
+   };
+diff --git a/packages/compiler/src/executable/executable-cache.ts b/packages/compiler/src/executable/executable-cache.ts
+index 6cabea59..0e9a857e 100644
+--- a/packages/compiler/src/executable/executable-cache.ts
++++ b/packages/compiler/src/executable/executable-cache.ts
+@@ -1072,7 +1072,7 @@ export async function publishEarlyExecutableRoute(
+ /** The warning texts a cache entry keeps: the ones a hit cannot read back
+  * from disk, because the frontend rewrote the file (its JSX) before the
+  * warnings were located in it. */
+-async function changedWarningTexts(
++export async function changedWarningTexts(
+   texts: ReadonlyMap<string, string> | undefined,
+ ): Promise<Record<string, string>> {
+   const changed: Record<string, string> = {};
+diff --git a/packages/compiler/src/index.ts b/packages/compiler/src/index.ts
+index 88c02edd..a29fe9a0 100644
+--- a/packages/compiler/src/index.ts
++++ b/packages/compiler/src/index.ts
+@@ -2823,6 +2823,8 @@ async function emitSemanticLibraryHit(
+   await publishEarlyLibraryCache(cacheRoot, cacheOptions, {
+     llvmPath,
+     native: hit.native,
++    warnings: hit.warnings,
++    warningTexts: hit.warningTexts,
+     frontend: hit.frontend,
+     semantic: { mod, sources: hit.sourceTexts },
+     ...(irPath !== undefined ? { irPath } : {}),
+@@ -2838,6 +2840,8 @@ async function emitSemanticLibraryHit(
+     backend: profile.emission,
+     ...(irPath !== undefined ? { irPath } : {}),
+     ...(sidecarPath !== undefined ? { sidecarPath } : {}),
++    warnings: hit.warnings,
++    warningTexts: hit.warningTexts,
+   };
+ }
+ 
+@@ -3029,6 +3033,8 @@ async function compileLibraryTracked(
+       backend: earlyHit.native.backend,
+       ...(earlyHit.irPath !== undefined ? { irPath: earlyHit.irPath } : {}),
+       ...(earlyHit.sidecarPath !== undefined ? { sidecarPath: earlyHit.sidecarPath } : {}),
++      warnings: earlyHit.warnings,
++      warningTexts: earlyHit.warningTexts,
+     };
+   }
+   timing("early-cache-miss");
+@@ -3064,7 +3070,8 @@ async function compileLibraryTracked(
+     timing,
+   );
+   if (!prepared.ok) return prepared;
+-  const { mod, sourceTexts, sidecarJson } = prepared;
++  const { mod, sourceTexts, sidecarJson, warnings } = prepared;
++  const warningTexts = warningSourceTexts(warnings, Object.fromEntries(sourceTexts));
+   const fail = (diagnostics: ScrDiagnostic[]): CompileLibraryResult => ({
+     ok: false,
+     diagnostics: decorateLibraryRefusals(diagnostics, profile),
+@@ -3135,6 +3142,8 @@ async function compileLibraryTracked(
+   const earlyPublish: EarlyLibraryCachePublish = {
+     llvmPath,
+     native: nativeFeatures,
++    warnings,
++    warningTexts,
+     frontend: frontendInputs.snapshot(),
+     semantic: { mod, sources: sourceTexts },
+     ...(irPath !== undefined ? { irPath } : {}),
+@@ -3151,5 +3160,7 @@ async function compileLibraryTracked(
+     backend: profile.emission,
+     ...(irPath !== undefined ? { irPath } : {}),
+     ...(sidecarPath !== undefined ? { sidecarPath } : {}),
++    warnings,
++    warningTexts,
+   };
+ }
+diff --git a/packages/compiler/src/library/library-cache.test.ts b/packages/compiler/src/library/library-cache.test.ts
+index 3a922846..79b56a57 100644
+--- a/packages/compiler/src/library/library-cache.test.ts
++++ b/packages/compiler/src/library/library-cache.test.ts
+@@ -81,8 +81,18 @@ test("early library cache restores generated artifacts and metadata", async () =
+     ...noLinkFeatures(),
+     assert: true,
+   };
++  const warnings = [
++    {
++      code: "SC6012" as const,
++      message: "throws when it runs",
++      loc: { file: f.source, start: 0, end: 6 },
++    },
++  ];
++  const warningTexts = new Map([[f.source, await readFile(f.source, "utf8")]]);
+   await publishEarlyLibraryCache(f.root, f.options, {
+     llvmPath: f.llvmPath,
++    warnings,
++    warningTexts,
+     irPath: f.irPath,
+     sidecarPath: f.sidecarPath,
+     native,
+@@ -95,12 +105,55 @@ test("early library cache restores generated artifacts and metadata", async () =
+   const hit = await readEarlyLibraryCache(f.root, f.options, null);
+   expect(hit).not.toBeNull();
+   expect(hit?.native).toEqual(native);
++  expect(hit?.warnings).toEqual(warnings);
++  expect(hit?.warningTexts).toEqual(warningTexts);
+   expect(await readFile(f.llvmPath, "utf8")).toBe("; generated llvm\n");
+   expect(await readFile(f.irPath, "utf8")).toContain("irVersion");
+   expect(await readFile(f.sidecarPath, "utf8")).toContain("contract");
+   expect(await readFile(alternateCPath, "utf8")).toBe("/* saved c backend */\n");
+ });
+ 
++test("early library cache keeps only warning texts that differ from disk", async () => {
++  const f = await fixture();
++  const tracker = new FrontendInputTracker();
++  tracker.run(() => trackedReadSource(f.source));
++  // A file the frontend rewrote (its JSX): the warning points into the
++  // rewritten text, which a hit cannot read back from disk.
++  const rewritten = join(dirname(f.source), "view.tsx");
++  await writeFile(rewritten, "export const view = <b />;\n");
++  const rewrittenText = "export const view = h('b');\n";
++  const warnings = [
++    { code: "SC6012" as const, message: "throws", loc: { file: f.source, start: 0, end: 6 } },
++    { code: "SC6001" as const, message: "copies", loc: { file: rewritten, start: 20, end: 26 } },
++  ];
++  await publishEarlyLibraryCache(f.root, f.options, {
++    llvmPath: f.llvmPath,
++    warnings,
++    warningTexts: new Map([
++      [f.source, await readFile(f.source, "utf8")],
++      [rewritten, rewrittenText],
++    ]),
++    irPath: f.irPath,
++    sidecarPath: f.sidecarPath,
++    native: { backend: "llvm" as const, ...noLinkFeatures() },
++    frontend: tracker.snapshot(),
++  });
++  const [key] = await readdir(join(f.root, "early-lib"));
++  const stamp = JSON.parse(
++    await readFile(join(f.root, "early-lib", key!, "stamp.json"), "utf8"),
++  ) as { warningSources: Record<string, string> };
++  expect(stamp.warningSources).toEqual({ [rewritten]: rewrittenText });
++  const hit = await readEarlyLibraryCache(f.root, f.options, null);
++  expect(hit).not.toBeNull();
++  expect(hit!.warnings).toEqual(warnings);
++  expect(hit!.warningTexts).toEqual(
++    new Map([
++      [f.source, await readFile(f.source, "utf8")],
++      [rewritten, rewrittenText],
++    ]),
++  );
++});
++
+ test("early library cache publishes after creating a fresh output directory", async () => {
+   const f = await fixture();
+   const cacheRoot = await mkdtemp(join(tmpdir(), "scriptc-early-cache-root-"));
+@@ -120,6 +173,8 @@ test("early library cache publishes after creating a fresh output directory", as
+   await writeFile(llvmPath, "; generated llvm in fresh output\n");
+   await publishEarlyLibraryCache(cacheRoot, options, {
+     llvmPath,
++    warnings: [],
++    warningTexts: new Map(),
+     native: {
+       backend: "llvm" as const,
+       ...noLinkFeatures(),
+@@ -138,6 +193,8 @@ test("early library cache hits refresh every payload's LRU time", async () => {
+   tracker.run(() => trackedReadSource(f.source));
+   await publishEarlyLibraryCache(f.root, f.options, {
+     llvmPath: f.llvmPath,
++    warnings: [],
++    warningTexts: new Map(),
+     irPath: f.irPath,
+     sidecarPath: f.sidecarPath,
+     native: {
+@@ -173,6 +230,8 @@ test("early library cache misses on source edits and newly-resolved candidates",
+   });
+   await publishEarlyLibraryCache(f.root, f.options, {
+     llvmPath: f.llvmPath,
++    warnings: [],
++    warningTexts: new Map(),
+     irPath: f.irPath,
+     sidecarPath: f.sidecarPath,
+     native: {
+@@ -192,6 +251,8 @@ test("early library cache misses on source edits and newly-resolved candidates",
+   });
+   await publishEarlyLibraryCache(f.root, f.options, {
+     llvmPath: f.llvmPath,
++    warnings: [],
++    warningTexts: new Map(),
+     irPath: f.irPath,
+     sidecarPath: f.sidecarPath,
+     native: {
+@@ -231,6 +292,14 @@ test("semantic library cache restores and rebases IR after a comment-only edit",
+   tracker.run(() => trackedReadSource(f.source));
+   await publishEarlyLibraryCache(f.root, f.options, {
+     llvmPath: f.llvmPath,
++    warnings: [
++      {
++        code: "SC6012",
++        message: "throws when it runs",
++        loc: { file: f.source, start: returnStart, end: returnStart + 6 },
++      },
++    ],
++    warningTexts: new Map([[f.source, sourceBefore]]),
+     irPath: f.irPath,
+     sidecarPath: f.sidecarPath,
+     native: {
+@@ -246,6 +315,9 @@ test("semantic library cache restores and rebases IR after a comment-only edit",
+   expect(await readEarlyLibraryCache(f.root, f.options, null)).toBeNull();
+   const hit = await readSemanticLibraryCache(f.root, f.options, null);
+   expect(hit).not.toBeNull();
++  // The warnings move with the IR, and point into the edited text.
++  expect(hit!.warnings[0]!.loc.start).toBe(sourceAfter.indexOf("return"));
++  expect(hit!.warningTexts.get(f.source)).toBe(sourceAfter);
+   expect(hit?.changedSources).toEqual([f.source]);
+   expect(hit?.translationUnit).toBe("; generated llvm\n");
+   expect(hit?.mod.functions[0]!.loc.start).toBe(sourceAfter.indexOf("return"));
+@@ -284,6 +356,8 @@ test("semantic library cache refuses token and directive edits", async () => {
+   tracker.run(() => trackedReadSource(f.source));
+   await publishEarlyLibraryCache(f.root, f.options, {
+     llvmPath: f.llvmPath,
++    warnings: [],
++    warningTexts: new Map(),
+     irPath: f.irPath,
+     sidecarPath: f.sidecarPath,
+     native: {
+@@ -322,6 +396,8 @@ test("semantic LLVM cache accepts comment edits that shift source lines", async
+   tracker.run(() => trackedReadSource(f.source));
+   await publishEarlyLibraryCache(f.root, f.options, {
+     llvmPath: f.llvmPath,
++    warnings: [],
++    warningTexts: new Map(),
+     irPath: f.irPath,
+     sidecarPath: f.sidecarPath,
+     native: {
+@@ -350,6 +426,8 @@ test("semantic LLVM cache accepts line separator normalization", async () => {
+     tracker.run(() => trackedReadSource(f.source));
+     await publishEarlyLibraryCache(f.root, f.options, {
+       llvmPath: f.llvmPath,
++      warnings: [],
++      warningTexts: new Map(),
+       irPath: f.irPath,
+       sidecarPath: f.sidecarPath,
+       native: {
+@@ -401,6 +479,8 @@ test("semantic LLVM cache rebases comment edits in multi-source graphs", async (
+   });
+   await publishEarlyLibraryCache(f.root, f.options, {
+     llvmPath: f.llvmPath,
++    warnings: [],
++    warningTexts: new Map(),
+     irPath: f.irPath,
+     sidecarPath: f.sidecarPath,
+     native: {
+@@ -430,6 +510,8 @@ test("early library cache is separated by the host Node version", async () => {
+   tracker.run(() => trackedReadSource(f.source));
+   await publishEarlyLibraryCache(f.root, f.options, {
+     llvmPath: f.llvmPath,
++    warnings: [],
++    warningTexts: new Map(),
+     irPath: f.irPath,
+     sidecarPath: f.sidecarPath,
+     native: {
+@@ -451,6 +533,8 @@ test("early library cache rejects corrupted artifacts and metadata", async () =>
+   tracker.run(() => trackedReadSource(f.source));
+   await publishEarlyLibraryCache(f.root, f.options, {
+     llvmPath: f.llvmPath,
++    warnings: [],
++    warningTexts: new Map(),
+     irPath: f.irPath,
+     sidecarPath: f.sidecarPath,
+     native: {
+@@ -475,6 +559,8 @@ test("disabled early library cache performs no reads or writes", async () => {
+   tracker.run(() => trackedReadSource(f.source));
+   const publish = {
+     llvmPath: f.llvmPath,
++    warnings: [],
++    warningTexts: new Map(),
+     irPath: f.irPath,
+     sidecarPath: f.sidecarPath,
+     native: {
+@@ -514,6 +600,8 @@ test("a dev library reuses cached LLVM only when an edit keeps source positions"
+     llvmPath: f.llvmPath,
+     irPath: f.irPath,
+     sidecarPath: f.sidecarPath,
++    warnings: [],
++    warningTexts: new Map(),
+     native: {
+       backend: "llvm" as const,
+       ...noLinkFeatures(),
+diff --git a/packages/compiler/src/library/library-cache.ts b/packages/compiler/src/library/library-cache.ts
+index cf19a2e2..859f1c8c 100644
+--- a/packages/compiler/src/library/library-cache.ts
++++ b/packages/compiler/src/library/library-cache.ts
+@@ -3,6 +3,9 @@ import { basename, dirname, join, resolve } from "node:path";
+ import { promisify } from "node:util";
+ import { deserialize as deserializeV8, serialize as serializeV8 } from "node:v8";
+ import { gzip, gunzip } from "node:zlib";
++import type { ScrDiagnostic } from "../diagnostics/diagnostic.js";
++import { warningSourceTexts } from "../diagnostics/build-warnings.js";
++import { changedWarningTexts } from "../executable/executable-cache.js";
+ import type { IrModule } from "../ir/ir.js";
+ import { IR_VERSION } from "../ir/serialize.js";
+ import {
+@@ -39,7 +42,7 @@ interface CachedLibraryFile {
+ }
+ 
+ interface EarlyLibraryCacheStamp {
+-  version: 2;
++  version: 3;
+   key: string;
+   frontend: FrontendInputSnapshot;
+   files: {
+@@ -64,6 +67,10 @@ interface EarlyLibraryCacheStamp {
+     textDecoderLegacy: boolean;
+     bigintBytes: boolean;
+   };
++  warnings: ScrDiagnostic[];
++  /** The texts of warned files that differ from the file on disk
++   * (changedWarningTexts); a hit reads the others back. */
++  warningSources: Record<string, string>;
+   integrity: string;
+ }
+ 
+@@ -97,6 +104,9 @@ export interface EarlyLibraryCacheHit {
+   irPath?: string;
+   sidecarPath?: string;
+   native: EarlyLibraryNativeFeatures;
++  /** The build's warnings, and the texts of the files they point into. */
++  warnings: ScrDiagnostic[];
++  warningTexts: Map<string, string>;
+ }
+ 
+ export interface EarlyLibraryCachePublish extends EarlyLibraryCacheHit {
+@@ -115,6 +125,8 @@ export interface SemanticLibraryCacheHit {
+   frontend: FrontendInputSnapshot;
+   sidecarJson: string | null;
+   native: EarlyLibraryNativeFeatures;
++  warnings: ScrDiagnostic[];
++  warningTexts: Map<string, string>;
+   changedSources: string[];
+ }
+ 
+@@ -206,10 +218,13 @@ export async function readEarlyLibraryCache(
+     const stamp = JSON.parse(await readFile(path, "utf8")) as EarlyLibraryCacheStamp;
+     const { integrity, ...unsigned } = stamp;
+     if (
+-      stamp.version !== 2 ||
++      stamp.version !== 3 ||
+       stamp.key !== cacheKey(options) ||
+       !validFrontendInputSnapshot(stamp.frontend) ||
+       !validNativeFeatures(stamp.native) ||
++      !Array.isArray(stamp.warnings) ||
++      typeof stamp.warningSources !== "object" ||
++      stamp.warningSources === null ||
+       stamp.files?.translationUnit?.name !== "program.tu" ||
+       !/^[0-9a-f]{64}$/.test(stamp.files.translationUnit.digest) ||
+       (stamp.files.ir !== null &&
+@@ -281,6 +296,8 @@ export async function readEarlyLibraryCache(
+     return {
+       llvmPath: paths.llvmPath,
+       native: stamp.native,
++      warnings: stamp.warnings,
++      warningTexts: warningSourceTexts(stamp.warnings, stamp.warningSources),
+       ...(ir !== null ? { irPath: paths.irPath } : {}),
+       ...(sidecarPath !== undefined ? { sidecarPath } : {}),
+     };
+@@ -321,10 +338,13 @@ export async function readSemanticLibraryCache(
+     const stamp = JSON.parse(await readFile(path, "utf8")) as EarlyLibraryCacheStamp;
+     const { integrity, ...unsigned } = stamp;
+     if (
+-      stamp.version !== 2 ||
++      stamp.version !== 3 ||
+       stamp.key !== cacheKey(options) ||
+       !validFrontendInputSnapshot(stamp.frontend) ||
+       !validNativeFeatures(stamp.native) ||
++      !Array.isArray(stamp.warnings) ||
++      typeof stamp.warningSources !== "object" ||
++      stamp.warningSources === null ||
+       stamp.files?.translationUnit?.name !== "program.tu" ||
+       stamp.files?.semanticIr?.name !== "semantic.ir.json.gz" ||
+       stamp.files?.sources?.name !== "sources.json.gz" ||
+@@ -381,7 +401,13 @@ export async function readSemanticLibraryCache(
+     if (semantic.changed.some((change) => change.appended === true)) return null;
+     const mod = deserializeV8(irJson) as IrModule;
+     if (mod.irVersion !== IR_VERSION) return null;
+-    rebaseSourceLocations(mod, previousSources, semantic.currentSources);
++    // The IR's and the warnings' locations move in one pass, which tokenizes
++    // each source once.
++    const { warnings } = rebaseSourceLocations(
++      { mod, warnings: stamp.warnings },
++      previousSources,
++      semantic.currentSources,
++    );
+     const now = new Date();
+     await Promise.all(
+       [
+@@ -400,6 +426,8 @@ export async function readSemanticLibraryCache(
+       frontend: semantic.snapshot,
+       sidecarJson: sidecar === null ? null : sidecar.toString("utf8"),
+       native: stamp.native,
++      warnings,
++      warningTexts: warningSourceTexts(warnings, Object.fromEntries(semantic.currentSources)),
+       changedSources: semantic.changed.map((change) => change.path),
+     };
+   } catch {
+@@ -459,12 +487,15 @@ export async function publishEarlyLibraryCache(
+       )
+     )
+       return;
++    const warningSources = await changedWarningTexts(result.warningTexts);
+     const unsigned: Omit<EarlyLibraryCacheStamp, "integrity"> = {
+-      version: 2,
++      version: 3,
+       key: cacheKey(options),
+       frontend: result.frontend,
+       files: { translationUnit, ir, sidecar, semanticIr, sources },
+       native: result.native,
++      warnings: result.warnings,
++      warningSources,
+     };
+     const stamp: EarlyLibraryCacheStamp = { ...unsigned, integrity: stampIntegrity(unsigned) };
+     await writeFile(join(stage, "stamp.json"), `${JSON.stringify(stamp)}\n`, { mode: 0o600 });
+diff --git a/packages/compiler/src/library/prepare.ts b/packages/compiler/src/library/prepare.ts
+index b62f8595..2e4f0fd5 100644
+--- a/packages/compiler/src/library/prepare.ts
++++ b/packages/compiler/src/library/prepare.ts
+@@ -531,6 +531,8 @@ export interface PreparedLibrary {
+   mod: IrModule;
+   sourceTexts: Map<string, string>;
+   sidecarJson: string | null;
++  /** The warnings an executable build reports, which never fail a build. */
++  warnings: ScrDiagnostic[];
+ }
+ 
+ export function prepareLibrary(
+@@ -553,6 +555,7 @@ export function prepareLibrary(
+   let sourceTexts: Map<string, string>;
+   let entryInfo: Map<string, EntryExport>;
+   let contractFacts: ContractFacts | null;
++  let frontendWarnings: ScrDiagnostic[];
+   try {
+     // Every library refusal leaves through the ask-5 teaching decoration:
+     // profile text attaches by code, manifest id, or fence coverage as the
+@@ -659,6 +662,7 @@ export function prepareLibrary(
+     if (lowered.module === null) return fail(lowered.diagnostics);
+     entryInfo = fe.entryExports(profile.exports.map((e) => e.export));
+     sourceTexts = fe.sourceTexts();
++    frontendWarnings = fe.warnings ?? [];
+   } finally {
+     fe.dispose();
+     frontendDisposed();
+@@ -693,11 +697,13 @@ export function prepareLibrary(
+   const fenced = evaluateLibraryFences(mod, profile);
+   if (fenced.length > 0) return fail(fenced);
+   mod.lib = resolved.lib;
++  let contractWarnings: ScrDiagnostic[] = [];
+   if (lowered.contracts) {
+     const checked = checkContracts(mod, lowered.contracts, sourceTexts);
+     timing("contracts");
+     if (checked.diagnostics.length > 0) return fail(checked.diagnostics);
+     if (checked.contracts) mod.contracts = checked.contracts;
++    contractWarnings = checked.warnings;
+   }
+   if (buildPlatform === "wasi") {
+     fenceSpeculativeWasiFunctions(mod);
+@@ -788,7 +794,18 @@ export function prepareLibrary(
+   if (validation.length > 0) return fail(validation.map((v) => iceDiag(v.message, v.loc)));
+   timing("ir-validate");
+ 
+-  return { ok: true, mod, sourceTexts, sidecarJson };
++  return {
++    ok: true,
++    mod,
++    sourceTexts,
++    sidecarJson,
++    warnings: [
++      ...frontendWarnings,
++      ...(lowered.divergences ?? []),
++      ...(lowered.performance ?? []),
++      ...contractWarnings,
++    ],
++  };
+ }
+ 
+ export function libraryLocalizeSymbols(profile: LibraryProfile): string[] | undefined {
+diff --git a/packages/compiler/src/native/compiler.ts b/packages/compiler/src/native/compiler.ts
+index 0afadf41..fead4fe3 100644
+--- a/packages/compiler/src/native/compiler.ts
++++ b/packages/compiler/src/native/compiler.ts
+@@ -51,6 +51,7 @@ import {
+ } from "../backend/native-codegen-core.js";
+ import { llvmRefusalDiags } from "../backend/target-diagnostics.js";
+ import { nativeCodegenDiag, type ScrDiagnostic } from "../diagnostics/diagnostic.js";
++import { warningSourceTexts } from "../diagnostics/build-warnings.js";
+ import { loadFfiProfile, type FfiProfile } from "../ffi/ffi-manifest.js";
+ import { analyzeWithFrontend } from "../frontend/analysis.js";
+ import { analyzeWithVerdictCache } from "../coverage/verdict-cache.js";
+@@ -1088,6 +1089,11 @@ export class NativeCompiler {
+         backend: "llvm",
+         ...(irPath === undefined ? {} : { irPath }),
+         ...(sidecarPath === undefined ? {} : { sidecarPath }),
++        warnings: prepared.warnings ?? [],
++        warningTexts: warningSourceTexts(
++          prepared.warnings ?? [],
++          Object.fromEntries(prepared.sources),
++        ),
+       };
+     } catch (error) {
+       // Keep subclass reads at the catch boundary, where the thrown object
+diff --git a/packages/compiler/src/native/prepare.ts b/packages/compiler/src/native/prepare.ts
+index fb9f1ec9..a57aa6ba 100644
+--- a/packages/compiler/src/native/prepare.ts
++++ b/packages/compiler/src/native/prepare.ts
+@@ -815,6 +815,7 @@ export function prepareNativeLibrary(
+     sidecarJson: prepared.sidecarJson,
+     features: executableLinkFeatures(prepared.mod),
+     sources: [...prepared.sourceTexts],
++    ...(prepared.warnings.length > 0 ? { warnings: prepared.warnings } : {}),
+   };
+   timing("link-features");
+   const probes = tracker.snapshot();
+diff --git a/tests/harness/library-mode.test.ts b/tests/harness/library-mode.test.ts
+index b705703c..73ffcd7f 100644
+--- a/tests/harness/library-mode.test.ts
++++ b/tests/harness/library-mode.test.ts
+@@ -77,9 +77,9 @@
+  */
+ import { execFileSync, spawnSync } from "node:child_process";
+ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+-import { join } from "node:path";
++import { basename, join } from "node:path";
+ import { describe, expect, test } from "vitest";
+-import { compileLibrary } from "@scriptc/compiler";
++import { compileLibrary, type ScrDiagnostic } from "@scriptc/compiler";
+ 
+ import { nmDefined } from "./nm-defined.js";
+ const repoRoot = join(import.meta.dirname, "../..");
+@@ -115,7 +115,7 @@ async function buildLibrary(
+   fixture: string,
+   emission: Emission,
+   opts: BuildOpts = {},
+-): Promise<{ archive: string; outDir: string }> {
++): Promise<{ archive: string; outDir: string; warnings: ScrDiagnostic[] }> {
+   const dir = join(fixtureRoot, fixture);
+   const tag = `${fixture}-${emission}${opts.sanitize ? "-san" : ""}${opts.declaredReset !== undefined ? "-reset" : ""}`;
+   const outDir = join(cacheDir, tag);
+@@ -139,7 +139,7 @@ async function buildLibrary(
+     throw new Error(result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
+   }
+   expect(result.backend).toBe(emission);
+-  return { archive: result.archivePath, outDir };
++  return { archive: result.archivePath, outDir, warnings: result.warnings };
+ }
+ 
+ function buildProbe(
+@@ -388,7 +388,9 @@ version: sdk-1.0
+   /* ── a deferred JavaScript refusal: the plain throw, no reporter ─────── */
+ 
+   test("a deferred refusal in a library throws without the stderr reporter", async () => {
+-    const { archive, outDir } = await buildLibrary("deferred-fence", emission);
++    const { archive, outDir, warnings } = await buildLibrary("deferred-fence", emission);
++    // The build names the statement, as an executable build does.
++    expect(warnings.map((w) => [w.code, basename(w.loc.file)])).toEqual([["SC6012", "helper.js"]]);
+     // An executable throws such a refusal through scr_deferred_fence.c,
+     // which a library archive does not carry: the archive must not name it.
+     const { defined, undef } = nmSymbols(archive);
+diff --git a/tests/harness/self-hosting-native-driver.test.ts b/tests/harness/self-hosting-native-driver.test.ts
+index 8d492ca7..b3ef89c2 100644
+--- a/tests/harness/self-hosting-native-driver.test.ts
++++ b/tests/harness/self-hosting-native-driver.test.ts
+@@ -480,14 +480,23 @@ console.log(reached, table[0] === Math.sin(0.5), table[1] === Math.cbrt(2), tabl
+         // The unmodified package exercises deep validator traversals. Compile it
+         // through the installed CLI, including its async command boundary.
+         const threeProfile = join(root, "tests/library-mode/wasm/three.json");
+-        await invoke(probe, [
++        // Its statements that defer to run time come back as warnings in the
++        // diagnostics envelope, which leaves stderr empty.
++        const threeBuild = await invoke(probe, [
+           "build",
+           "--lib",
++          "--print=diagnostics",
+           "--profile",
+           threeProfile,
+           "-o",
+           join(directory, "three.a"),
+         ]);
++        const threeDiagnostics = JSON.parse(threeBuild) as {
++          success: boolean;
++          diagnostics: { code: string }[];
++        };
++        expect(threeDiagnostics.success).toBe(true);
++        for (const { code } of threeDiagnostics.diagnostics) expect(code).toBe("SC6015");
+         if (
+           process.platform !== "win32" &&
+           spawnSync("zig", ["version"]).status === 0 &&
+@@ -793,7 +802,7 @@ console.log(reached, table[0] === Math.sin(0.5), table[1] === Math.cbrt(2), tabl
+           ],
+           [
+             ["build", "--lib", "--profile", profile, "--node-island=left-pad"],
+-            "scriptc build --lib takes no --backend/--emit/--print/",
++            "scriptc build --lib takes no --backend/--emit/--optimization/",
+           ],
+           [["build", "--wasm=module.wasm", hello], "--wasm is a coverage-only option"],
+         ] as const) {

@@ -1,0 +1,52 @@
+name: scriptc
+
+# Builds the prebuilt scriptc tscore setup downloads, for each system, and puts them on a release named after the tag
+# and patches. Run it by hand when they change, then add the lines it prints to packages/tscore/scriptc/prebuilt.txt:
+# setup trusts only the sha256s there.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: ${{ !github.event.repository.private }}
+    strategy:
+      matrix:
+        # The native compiler's build needs more memory than the standard macOS runners have.
+        runner: [macos-latest-xlarge, ubuntu-latest, ubuntu-26.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: npm install -g pnpm@11.1.3
+      - run: node packages/tscore/cli/index.ts setup
+        env: { TSCORE_SCRIPTC_SOURCE: "1" }
+      - run: sh packages/tscore/scriptc/pack.sh ~/.tscore/scriptc-0.5.0 prebuilt
+      - uses: actions/upload-artifact@v5
+        with:
+          name: scriptc-${{ matrix.runner }}
+          path: prebuilt/*.tar.xz
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with: { path: prebuilt, merge-multiple: true }
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd prebuilt
+          first="$(ls *.tar.xz | head -1)"
+          tag="${first%-*-*.tar.xz}"
+          gh release create "$tag" *.tar.xz --target "$GITHUB_SHA" --title "$tag" \
+            --notes "scriptc ${tag#scriptc-} prebuilt for tscore setup: the tag and the first 12 characters of its patches' sha256."
+          { echo '```'; for file in *.tar.xz; do echo "$file $(sha256sum "$file" | cut -d' ' -f1)"; done; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

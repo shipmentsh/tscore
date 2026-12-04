@@ -1,25 +1,31 @@
 node_modules/
 dist/
 .tscore/
-.vite*/
-*.tgz
 .env*
 .DS_Store
 
-# Native builds
+# Swift Package Manager and Xcode
 .build/
 .swiftpm/
 Generated/
 xcuserdata/
-DerivedData/
+
+# Gradle and Android Studio
 .gradle/
 .kotlin/
-.cxx/
-local.properties
 build/
+local.properties
+
+# .NET
 bin/
 obj/
+
+# Cargo
 target/
+
+# Source, though named like build output: the CLI's build step and the C# package's MSBuild targets
+!/packages/tscore/cli/build/
+!/packages/tscore/hosts/csharp/build/
 
 # Made by the test app's checks
 /packages/tscore/test/kitchen/apple/Sources/Kitchen/
@@ -27,9 +33,5 @@ target/
 
 # Copied in by npm pack
 /packages/tscore/README.md
-
 # Copied in by npm pack, and removed after
 /packages/create-tscore/starters/
-
-# Not build output: the C# package's targets
-!/packages/tscore/hosts/csharp/build/

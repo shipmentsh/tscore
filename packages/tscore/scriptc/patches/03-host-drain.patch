@@ -1,0 +1,1529 @@
+Host drain: async work in a library, run by its host.
+
+A profile's abi.drain_symbol exports an entry that runs the pending nextTick and promise-job queues to exhaustion and
+returns (scr_drain_jobs). It reads no clock and creates no thread: the host says when ready work runs. With it, a
+library may hold async functions, promises, await and generators, links scr_async.c and the checked-dynamic async,
+generator-binding and receiver units, and dispatches async, generator and promise methods through untyped values as an
+executable does: a drain library links a host-drain build of the dynamic-invoke unit, which keeps then, catch and
+finally, and the promise-keys build of the map unit, so two boxes of one promise are one key. Module evaluation must
+stay synchronous: top-level await in the entry or a module it imports refuses. After each drain a rejection nothing
+handled reaches the panic sink as an uncaught exception (SC4013), as Node throws one, and the drain forgets every
+rejection it tracked, so a caught one holds nothing. AbortController and AbortSignal work beside a drain: their units
+come with the emitter and symbol units they call (LINK_FEATURE_REQUIREMENTS, as in an executable), and a variant of the
+dynamic-invoke unit names them strongly, since weak references to constructors never pull an archive member.
+AbortSignal.timeout refuses with the timers. A promise executor's reject as a value links its build of scr_async.c, and
+process.nextTick, which a library without a drain refuses, queues for it. The sanitized library lane builds the same
+units. tests/harness/library-drain.test.ts runs a drain library from a C host, plain and under ASan. abi.drain_symbol
+is documented beside the other abi fields. Upstream candidate (scriptc#265).
+
+diff --git a/docs/content/docs/platforms.mdx b/docs/content/docs/platforms.mdx
+index 5be63b77..ffdc1fd8 100644
+--- a/docs/content/docs/platforms.mdx
++++ b/docs/content/docs/platforms.mdx
+@@ -128,7 +128,7 @@ $ SCRIPTC_TARGET=aarch64-apple-ios scriptc build --lib --profile app.profile.jso
+ $ SCRIPTC_TARGET=aarch64-linux-android scriptc build --lib --profile app.profile.json
+ ```
+ 
+-The library profile declares the exported functions, the host callbacks the library can call, and options such as running several independent instances in one app (`abi.localize_runtime`) or one instance per thread (`abi.instance_per_thread`). Xcode or the Android NDK performs the final link against the platform SDK. Building these targets without `--lib` fails with `SC3002`, and library builds don't support async functions, promises, or timers.
++The library profile declares the exported functions, the host callbacks the library can call, and options such as running several independent instances in one app (`abi.localize_runtime`) or one instance per thread (`abi.instance_per_thread`). Xcode or the Android NDK performs the final link against the platform SDK. Building these targets without `--lib` fails with `SC3002`. Library builds don't support timers, and they support async functions and promises only when the profile declares a drain function (`abi.drain_symbol`), as [WebAssembly Modules](/docs/wasm#errors-and-scheduling) describes.
+ 
+ ## Cross-target limits
+ 
+diff --git a/docs/content/docs/wasm.mdx b/docs/content/docs/wasm.mdx
+index b498eccf..a6de2c4d 100644
+--- a/docs/content/docs/wasm.mdx
++++ b/docs/content/docs/wasm.mdx
+@@ -116,4 +116,6 @@ A compiled trap or escaped exception calls <code>scriptc.panic(pointer, length)<
+ 
+ Host callbacks run synchronously. They must return before calling any application export, initialization, collection, allocation, or free on the same instance. Reentry is rejected. Copy callback data and schedule subsequent work after the outer call returns. The web app can call a frame export from <code>requestAnimationFrame</code> and render its results through Canvas, WebGL, or WebGPU.
+ 
++Without <code>abi.drain_symbol</code>, a library build refuses async functions, promises, and generators with <code>SC4005</code>. When the profile declares it, the library exports a function with that name that takes no arguments and returns nothing. Call it after each export call to run the work the call queued: <code>process.nextTick</code> callbacks and promise jobs, including continuations after <code>await</code>, until none remain. It reads no clock, fires no timers, and starts no threads, so the host decides when queued work runs; timers stay refused. Exports stay synchronous, so an export that starts async work returns before the work finishes, and a later export reads the result. A rejection still unhandled when the function returns reaches the panic sink as an uncaught exception (<code>SC4013</code>), as Node.js handles an unhandled rejection by default. Module evaluation must stay synchronous: top-level <code>await</code> is refused. <code>abi.drain_symbol</code> cannot be combined with <code>abi.instance_per_thread</code>.
++
+ See [Limitations](/docs/limitations#browser-embedding) for browser graphics and library-mode restrictions.
+diff --git a/docs/content/limitations/browser-embedding.mdx b/docs/content/limitations/browser-embedding.mdx
+index b1bc83b2..9cae58da 100644
+--- a/docs/content/limitations/browser-embedding.mdx
++++ b/docs/content/limitations/browser-embedding.mdx
+@@ -2,5 +2,6 @@ Wasm reactors require a host-provided WASI Preview 1 adapter.
+ A reactor can run supported three.js CPU operations and send animated geometry, material state, and resource lifecycle notifications to an external web application through declared imports.
+ The application supplies DOM, graphics, media, audio, and decoder bindings, including the renderer.
+ 
+-Library mode excludes promises, async functions, timers.
++Library mode excludes timers.
++It admits promises, async functions, and generators only when the profile declares `abi.drain_symbol`, the export the host calls to run pending promise jobs.
+ See [WebAssembly Modules](/docs/wasm) for the embedding contract.
+diff --git a/packages/compiler/src/backend/library-pack.test.ts b/packages/compiler/src/backend/library-pack.test.ts
+index 38f2c9d3..7c62a864 100644
+--- a/packages/compiler/src/backend/library-pack.test.ts
++++ b/packages/compiler/src/backend/library-pack.test.ts
+@@ -47,6 +47,8 @@ describe("library archive runtime gates", () => {
+       "mutableBuffers",
+       "declAdopt",
+       "classTestPrototype",
++      "hostDrain",
++      "promiseRejectDyn",
+     ] as const;
+     for (const gate of gates) {
+       expect(libraryArchiveFeatures({ ...base, [gate]: true }), gate).toEqual({
+@@ -58,6 +60,16 @@ describe("library archive runtime gates", () => {
+     }
+   });
+ 
++  // The units a gate's units call come with it, as in an executable: the
++  // abort unit's signal listeners run through the emitter and symbol units.
++  test("a gate brings the gates its units require", () => {
++    expect(libraryArchiveFeatures({ ...base, abortSignal: true })).toMatchObject({
++      abortSignal: true,
++      emitter: true,
++      symbol: true,
++    });
++  });
++
+   test("a program that leaves buffers alone selects neither build", () => {
+     const features = libraryArchiveFeatures(base);
+     expect(features.mutableBuffers).toBeUndefined();
+diff --git a/packages/compiler/src/backend/library-pack.ts b/packages/compiler/src/backend/library-pack.ts
+index 6f24af51..a7ecef8e 100644
+--- a/packages/compiler/src/backend/library-pack.ts
++++ b/packages/compiler/src/backend/library-pack.ts
+@@ -7,6 +7,7 @@ import { installBytes } from "../library/cache-primitives.js";
+ import { emitNativeArtifact } from "./native-codegen.js";
+ import { linkNativeExecutable } from "./linker.js";
+ import type { NativeLinkFeatures } from "./native-link-info.js";
++import { withRequiredLinkFeatures } from "./native-link-info-core.js";
+ import { isZigDriver, type CcDriver } from "./native/driver.js";
+ import { localizeLibraryObjects } from "./native/object-merge.js";
+ import { type LibArchiveOptions } from "./native/contracts.js";
+@@ -18,9 +19,11 @@ const run = promisify(execFile);
+ /** The runtime gates a library archive selects its pack objects with. The
+  * program's IR decides them: a unit the program names but this table leaves
+  * off is missing from the archive, and the embedder's link fails on the
+- * entry point the program calls. */
++ * entry point the program calls. A gate brings the units its units call
++ * (LINK_FEATURE_REQUIREMENTS), as in an executable. */
+ export function libraryArchiveFeatures(options: LibArchiveOptions): NativeLinkFeatures {
+-  return {
++  return withRequiredLinkFeatures({
++    ...(options.hostDrain === true ? { hostDrain: true } : {}),
+     regex: options.regex ?? false,
+     copying: options.copying ?? false,
+     textDecoderLegacy: options.textDecoderLegacy ?? false,
+@@ -46,10 +49,14 @@ export function libraryArchiveFeatures(options: LibArchiveOptions): NativeLinkFe
+     // the SCR_FN_MEMBER_PROPS builds of scr_json.c and scr_dyn_invoke.c, the
+     // same pair the executable lane links.
+     ...(options.fnMemberProps === true ? { fnMemberProps: true } : {}),
++    ...(options.genBind === true ? { genBind: true } : {}),
++    ...(options.genReceiver === true ? { genReceiver: true } : {}),
+     ...(options.declAdopt === true ? { declAdopt: true } : {}),
++    ...(options.promiseRejectDyn === true ? { promiseRejectDyn: true } : {}),
+     ...(options.classTestPrototype === true ? { classTestPrototype: true } : {}),
++    ...(options.abortSignal === true ? { abortSignal: true } : {}),
+     dc: false,
+-    dynAsync: false,
++    dynAsync: options.hostDrain === true && options.dynAsync === true,
+     events: false,
+     emitter: options.emitter ?? false,
+     symbol: options.symbol ?? false,
+@@ -86,7 +93,7 @@ export function libraryArchiveFeatures(options: LibArchiveOptions): NativeLinkFe
+     mlkem: false,
+     perfLoop: false,
+     tlsCa: false,
+-  };
++  });
+ }
+ 
+ /** Assemble a library from LLVM program objects and verified runtime objects.
+diff --git a/packages/compiler/src/backend/llvm/emit-module.test.ts b/packages/compiler/src/backend/llvm/emit-module.test.ts
+index 482f4f1a..becd1efa 100644
+--- a/packages/compiler/src/backend/llvm/emit-module.test.ts
++++ b/packages/compiler/src/backend/llvm/emit-module.test.ts
+@@ -31,6 +31,7 @@ test("the library module emits the same large field-alias table", () => {
+         sinkRegisterSymbol: "sc_large_sink",
+         collectSymbol: null,
+         resultResetSymbol: null,
++        drainSymbol: null,
+         threadInstances: false,
+         exports: [],
+         trapOverlays: [],
+diff --git a/packages/compiler/src/backend/llvm/emit-module.ts b/packages/compiler/src/backend/llvm/emit-module.ts
+index 80af4ba1..11a45af7 100644
+--- a/packages/compiler/src/backend/llvm/emit-module.ts
++++ b/packages/compiler/src/backend/llvm/emit-module.ts
+@@ -1106,6 +1106,7 @@ export function emitModuleParts(emitter: LlEmitter): TextPart[] {
+     emitter.declare(`declare void @scr_library_entry(i1 zeroext, ptr)`);
+     emitter.declare(`declare void @scr_library_reset()`);
+     emitter.declare(`declare void @scr_library_check_exc()`);
++    if (emitter.mod.lib.drainSymbol !== null) emitter.declare(`declare void @scr_drain_jobs()`);
+     emitter.declare(`declare void @scr_library_set_sink(ptr, ptr)`);
+     emitter.declare(`declare void @scr_library_callback_entry_guard(ptr)`);
+     emitter.declare(`declare void @scr_library_arena_reset()`);
+@@ -2779,6 +2780,7 @@ export function emitLibDefs(
+   if (lib.callbackRegisterSymbol !== null && lib.callbackRegisterSymbol !== undefined)
+     emitSymConst(lib.callbackRegisterSymbol);
+   if (lib.resultResetSymbol !== null) emitSymConst(lib.resultResetSymbol);
++  if (lib.drainSymbol !== null) emitSymConst(lib.drainSymbol);
+   if (lib.collectSymbol !== null) emitSymConst(lib.collectSymbol);
+   for (const e of lib.exports) emitSymConst(e.symbol);
+   out.push(``);
+@@ -2922,6 +2924,22 @@ export function emitLibDefs(
+       ``,
+     );
+   }
++  if (lib.drainSymbol !== null) {
++    // The job checkpoint: ready continuations run, then it returns. It does
++    // not reset the result arena (the host decides when results die); a
++    // continuation's escaping throw, or a rejection nobody observed by the
++    // end of the drain, reaches the sink like any entry's escaping throw.
++    out.push(
++      `define void @${lib.drainSymbol}() ${FN_ATTRS} {`,
++      `entry:`,
++      `  call void @scr_library_entry(i1 zeroext false, ptr ${symConst(lib.drainSymbol)})`,
++      `  call void @scr_drain_jobs()`,
++      `  call void @scr_library_check_exc()`,
++      `  ret void`,
++      `}`,
++      ``,
++    );
++  }
+   if (lib.collectSymbol !== null) {
+     out.push(
+       `define void @${lib.collectSymbol}() ${FN_ATTRS} {`,
+diff --git a/packages/compiler/src/backend/llvm/lib-host-call-site.test.ts b/packages/compiler/src/backend/llvm/lib-host-call-site.test.ts
+index 234cc17d..d08c2416 100644
+--- a/packages/compiler/src/backend/llvm/lib-host-call-site.test.ts
++++ b/packages/compiler/src/backend/llvm/lib-host-call-site.test.ts
+@@ -42,6 +42,7 @@ function moduleFor(threadInstances: boolean): IrModule {
+       sinkRegisterSymbol: "hc_sink",
+       collectSymbol: null,
+       resultResetSymbol: null,
++      drainSymbol: null,
+       threadInstances,
+       callbackRegisterSymbol: "hc_set_callback",
+       callbacks: [
+diff --git a/packages/compiler/src/backend/native-link-info-core.ts b/packages/compiler/src/backend/native-link-info-core.ts
+index 145189ee..c7908e48 100644
+--- a/packages/compiler/src/backend/native-link-info-core.ts
++++ b/packages/compiler/src/backend/native-link-info-core.ts
+@@ -16,6 +16,9 @@ import type { NativeTargetSpec } from "./targets.js";
+ 
+ export interface NativeLinkFeatures {
+   workers?: boolean;
++  /** A library profile names abi.drain_symbol: its flavor links the
++   * promise and job queues (scr_async.c) the host drains. */
++  hostDrain?: boolean;
+   /** The young-in nursery (backend/young-nursery.ts): the SCR_YIN
+    * variant of the collector unit. Absent when off. */
+   youngNursery?: boolean;
+diff --git a/packages/compiler/src/backend/native/contracts.ts b/packages/compiler/src/backend/native/contracts.ts
+index a5d5f58c..bea45b07 100644
+--- a/packages/compiler/src/backend/native/contracts.ts
++++ b/packages/compiler/src/backend/native/contracts.ts
+@@ -583,8 +583,17 @@ export interface LibArchiveOptions {
+    * every cache tier keys it automatically; omitted = the classic
+    * archive, unchanged. */
+   threadInstances?: boolean;
++  /** The profile names abi.drain_symbol: link the job queues it drains. */
++  hostDrain?: boolean;
++  /** With a drain: the program awaits checked-dynamic values (scr_async_dyn.c). */
++  dynAsync?: boolean;
++  genBind?: boolean;
++  genReceiver?: boolean;
+   declAdopt?: boolean;
++  promiseRejectDyn?: boolean;
+   classTestPrototype?: boolean;
++  /** AbortController and AbortSignal (scr_abort.c). */
++  abortSignal?: boolean;
+   /** IR-detected link gates (the compileC precedent, refusal-narrowed). */
+   dynInvoke?: boolean;
+   /** Buffer.prototype methods on checked-dynamic values: scr_bytes_dyn.c,
+diff --git a/packages/compiler/src/backend/native/library.ts b/packages/compiler/src/backend/native/library.ts
+index bfc29013..ad48f3ab 100644
+--- a/packages/compiler/src/backend/native/library.ts
++++ b/packages/compiler/src/backend/native/library.ts
+@@ -91,6 +91,15 @@ export async function compileLibArchive(opts: LibArchiveOptions): Promise<void>
+   const sanitize = opts.sanitize ?? false;
+   const optimization = opts.optimization ?? "release";
+   const regex = opts.regex ?? false;
++  // A profile with abi.drain_symbol links the promise and job queues its
++  // host drains, and the units its async code calls, as the pack's library
++  // flavors do (library-matrix.mjs); AbortSignal's listeners run through
++  // the emitter and symbol units (LINK_FEATURE_REQUIREMENTS).
++  const hostDrain = opts.hostDrain === true;
++  const dynPromises = hostDrain && (opts.dynAsync === true || opts.dynInvoke === true);
++  const abortSignal = opts.abortSignal === true;
++  const emitter = opts.emitter === true || abortSignal;
++  const symbol = opts.symbol === true || abortSignal;
+   const sources = [
+     ...LIB_RUNTIME_SOURCES,
+     // win32 targets compile the libc-shim TU into the archive (stpcpy,
+@@ -106,13 +115,13 @@ export async function compileLibArchive(opts: LibArchiveOptions): Promise<void>
+     // inside the archive so library embedders need no extra system library.
+     ...(isMuslTarget(driver) ? ["scr_musl.c"] : []),
+     ...(regex ? ["scr_regex.c", "scr_glob.c", "scr_path_win32_relative.c"] : []),
+-    ...(opts.assert || regex || opts.symbol ? ["scr_assert.c"] : []),
++    ...(opts.assert || regex || symbol ? ["scr_assert.c"] : []),
+     // The inspect unit reads inspect.colors from the style unit's table
+     // (scr_util_style.h), so the archive carries it with inspect.
+     ...(opts.inspect ? ["scr_inspect.c", "scr_console_native.c", "scr_util_style.c"] : []),
+-    ...(opts.symbol ? ["scr_symbol.c"] : []),
++    ...(symbol ? ["scr_symbol.c"] : []),
+     ...(opts.assert && opts.bigint ? ["scr_bigint_assert.c"] : []),
+-    ...(opts.emitter ? ["scr_events_emitter.c", "scr_dyn_handle.c"] : []),
++    ...(emitter ? ["scr_events_emitter.c", "scr_dyn_handle.c"] : []),
+     ...(opts.dynInvoke ? ["scr_dyn_invoke.c"] : []),
+     ...(opts.dynInvoke && opts.dynBuffer ? ["scr_bytes_dyn.c"] : []),
+     ...(opts.dynTier === true ? ["scr_js_value.c", "scr_js_object.c"] : []),
+@@ -129,6 +138,11 @@ export async function compileLibArchive(opts: LibArchiveOptions): Promise<void>
+     ...(opts.arrJoinStr === true ? ["scr_arr_join_str.c"] : []),
+     ...(opts.declAdopt === true ? ["scr_decl_adopt.c"] : []),
+     ...(opts.classTestPrototype === true ? ["scr_dyn_class_test.c"] : []),
++    ...(hostDrain ? ["scr_async.c"] : []),
++    ...(dynPromises ? ["scr_async_dyn.c"] : []),
++    ...(opts.genBind === true ? ["scr_gen_bind.c"] : []),
++    ...(opts.genReceiver === true ? ["scr_gen_receiver.c"] : []),
++    ...(abortSignal ? ["scr_abort.c", "scr_event_target.c"] : []),
+   ];
+   const cflags = [
+     "-std=c11",
+@@ -153,6 +167,13 @@ export async function compileLibArchive(opts: LibArchiveOptions): Promise<void>
+     // data property shadows: the same build the executable lane compiles.
+     ...(opts.fnMemberProps === true ? ["-DSCR_FN_MEMBER_PROPS"] : []),
+     ...(opts.hostAbsentGlobals === true ? ["-DSCR_GLOBAL_HOST_ABSENT"] : []),
++    // The pack's host-drain builds: promise dispatch through untyped values,
++    // promise identity keys, dynamic rejection reasons, and AbortSignal's
++    // constructors named strongly.
++    ...(hostDrain ? ["-DSCR_HOST_DRAIN"] : []),
++    ...(dynPromises ? ["-DSCR_DYN_PROMISE_KEYS"] : []),
++    ...(opts.promiseRejectDyn === true ? ["-DSCR_PROMISE_REJECT_DYN"] : []),
++    ...(abortSignal ? ["-DSCR_DYN_CONSTRUCTOR_UNITS"] : []),
+     "-I",
+     rtDir,
+     ...(regex ? ["-I", vendorEngineDir()] : []),
+diff --git a/packages/compiler/src/backend/runtime-pack-core.ts b/packages/compiler/src/backend/runtime-pack-core.ts
+index 2c6e5655..4475b5ac 100644
+--- a/packages/compiler/src/backend/runtime-pack-core.ts
++++ b/packages/compiler/src/backend/runtime-pack-core.ts
+@@ -397,6 +397,7 @@ export function effectiveRuntimeFeatures(
+     ...features,
+     x509: x509Effective,
+     workers: features.workers === true,
++    hostDrain: features.hostDrain === true,
+     staticLink: features.staticLink === true,
+     youngNursery: features.youngNursery === true,
+     eventTarget: features.eventTarget === true,
+diff --git a/packages/compiler/src/frontend/lowering/lowerer.ts b/packages/compiler/src/frontend/lowering/lowerer.ts
+index f06583bc..79f45a0b 100644
+--- a/packages/compiler/src/frontend/lowering/lowerer.ts
++++ b/packages/compiler/src/frontend/lowering/lowerer.ts
+@@ -1398,6 +1398,10 @@ export interface LowerOptions {
+    * libExportUnit), so a re-exported function seeds the unit of the module
+    * that declares it. */
+   libRoots?: readonly string[];
++  /** LIBRARY mode with a host drain (the profile's abi.drain_symbol): the
++   * host runs the job queues after each call, so async and generator
++   * methods dispatch through untyped values as in an executable. */
++  hostDrain?: boolean;
+   /** Outbound native FFI declarations from a validated format-1 manifest.
+    * Calls of their exact ambient TypeScript bindings lower to direct C ABI
+    * imports; without this option ambient declarations keep Node's ordinary
+@@ -1491,6 +1495,8 @@ export interface DegradedType {
+ 
+ /** The Lowerer's pass configuration (see lowerToIr). */
+ export interface LowererMode {
++  /** LowerOptions.hostDrain. */
++  hostDrain?: boolean;
+   /** Symbols whose deferred diagnostics reachable emit already flushed —
+    * the remainder must not report them a second time. */
+   alreadyFlushed?: ReadonlySet<ts.Symbol>;
+@@ -2029,6 +2035,7 @@ function lowerToIrWithIslands(
+   {
+     const validation = new Lowerer(program, entry, moduleOrder, {
+       facts,
++      hostDrain: options.hostDrain === true,
+       frontendServices: options.frontendServices,
+       projectCheckJs: options.projectCheckJs ?? false,
+       dependencyJs: options.dependencyJs,
+@@ -2068,6 +2075,7 @@ function lowerToIrWithIslands(
+         ? validation
+         : new Lowerer(program, entry, moduleOrder, {
+             facts,
++            hostDrain: options.hostDrain === true,
+             frontendServices: options.frontendServices,
+             projectCheckJs: options.projectCheckJs ?? false,
+             dependencyJs: options.dependencyJs,
+@@ -2204,6 +2212,7 @@ function lowerToIrWithIslands(
+         : resultLowerer.dynamicClassValues;
+       const pass = new Lowerer(program, entry, moduleOrder, {
+         facts,
++        hostDrain: options.hostDrain === true,
+         frontendServices: options.frontendServices,
+         projectCheckJs: options.projectCheckJs ?? false,
+         dependencyJs: options.dependencyJs,
+@@ -2303,6 +2312,7 @@ function lowerToIrWithIslands(
+     const dynamicClassValues = dynamicClassValuesOf(resultLowerer);
+     const general = new Lowerer(program, entry, moduleOrder, {
+       facts,
++      hostDrain: options.hostDrain === true,
+       frontendServices: options.frontendServices,
+       projectCheckJs: options.projectCheckJs ?? false,
+       dependencyJs: options.dependencyJs,
+@@ -2400,6 +2410,7 @@ function lowerToIrWithIslands(
+   if (resultLowerer.requiresHistoricalOrderRelower) {
+     const emit = new Lowerer(program, entry, moduleOrder, {
+       facts,
++      hostDrain: options.hostDrain === true,
+       frontendServices: options.frontendServices,
+       projectCheckJs: options.projectCheckJs ?? false,
+       dependencyJs: options.dependencyJs,
+@@ -2664,6 +2675,7 @@ function lowerToIrWithIslands(
+   const remainderPass = (general: boolean, dyn = dynNodeStreams): Lowerer =>
+     new Lowerer(program, entry, moduleOrder, {
+       facts,
++      hostDrain: options.hostDrain === true,
+       frontendServices: options.frontendServices,
+       projectCheckJs: options.projectCheckJs ?? false,
+       dependencyJs: options.dependencyJs,
+@@ -5210,6 +5222,7 @@ export class Lowerer {
+   /** Non-null while an instance body lowers: appended to every diagnostic
+    * so a body error names WHICH instantiation triggered it. */
+   instantiationContext: string | null = null;
++  readonly hostDrain: boolean;
+   /** True while re-lowering a base function's 2nd+ instance: the same source
+    * statements were already counted for the first instance. */
+   suppressStats = false;
+@@ -6916,6 +6929,7 @@ export class Lowerer {
+     "legacyDecoratorFiles",
+     "decoratorMetadataFiles",
+     "libraryCallbacks",
++    "hostDrain",
+     "ffiBindingSymbols",
+     "ffiErrorSymbols",
+     "priorRetriedSymbols",
+@@ -8112,6 +8126,7 @@ export class Lowerer {
+   ) {
+     // The mode's options, sorted by name; the values derived from them follow.
+     this.alreadyFlushed = mode.alreadyFlushed ?? new Set();
++    this.hostDrain = mode.hostDrain === true;
+     // Lenient forms are IR types of the other pass's shape tables: only the
+     // whole-slot dynamic carries over as is.
+     if (mode.degradedTypes)
+@@ -17084,7 +17099,7 @@ export class Lowerer {
+     noteDateClassMethods(this);
+     const fixpointStarted = performance.now();
+     let classDynamicDispatchMs = 0;
+-    const classDispatch = new ClassDynamicDispatch(extraRoots !== undefined);
++    const classDispatch = new ClassDynamicDispatch(extraRoots !== undefined && !this.hostDrain);
+     const functionViews = new FunctionViews();
+     // Units in declaration order, so the passes below meet functions, and the
+     // classes they collect, in an order that does not depend on lowering order.
+diff --git a/packages/compiler/src/index.ts b/packages/compiler/src/index.ts
+index a29fe9a0..41d27a86 100644
+--- a/packages/compiler/src/index.ts
++++ b/packages/compiler/src/index.ts
+@@ -2757,6 +2757,7 @@ async function compileLibraryNative(
+     ...(localizeSymbols !== undefined ? { localizeSymbols } : {}),
+     ...(profile.instancePerThread ? { threadInstances: true } : {}),
+     ...linkFeatures,
++    ...(profile.drainSymbol !== null ? { hostDrain: true } : {}),
+   };
+   if (packTarget !== null) await compilePackedLibrary(archiveOptions, packTarget);
+   else await compileExternalCLibrary(archiveOptions);
+diff --git a/packages/compiler/src/ir/codec.generated.ts b/packages/compiler/src/ir/codec.generated.ts
+index 5476c6c4..f8fab86a 100644
+--- a/packages/compiler/src/ir/codec.generated.ts
++++ b/packages/compiler/src/ir/codec.generated.ts
+@@ -5,7 +5,7 @@ import type { IrReader, IrWriter } from "./codec.js";
+ 
+ /** A digest of the coders below: an encoding written with other coders is
+  * refused instead of misread, also after a change that keeps IR_VERSION. */
+-export const IR_CODEC_LAYOUT = "2e82635a4a0f1071";
++export const IR_CODEC_LAYOUT = "f4fa4891256316f0";
+ 
+ /** Writes `mod` field by field (codec.ts describes the bytes). */
+ export function encodeIrModule(w: IrWriter, mod: IrModule): void {
+@@ -27,7 +27,7 @@ export function decodeIrFunction(r: IrReader): IrFunction {
+ const KEYS0: readonly string[] = ["irVersion","sourceFile","functions","classes","globals","records","unions","entry","workers","declBoundary","inferredFactFiles","declOrigins","lifetimeRegions","foreignElementKeys","recordLinks","recordSourcesFolded","threadSlotKeys","weakKeys","bytesHeadersMutable","freezableArrays","sloppyDynWrites","sloppyArrayWrites","untypedIntegrity","commonJsEntry","nodeIsland","ffiImports","lib","contracts","int32ArrayCandidates","wasmModules","wasmUntranslated","wasmCustomSections","prototypeOverrideArrayKinds"];
+ const KEYS1: readonly string[] = ["name","sourceName","displayName","sourceText","ownsPrototype","params","returnType","locals","captures","classCaptures","body","loc","jsEntry","boxesSource","tier","speculativeDispatch","fastRead","plainLoops","async","generator","asyncCacheGlobal","asyncCycleCacheGlobal"];
+ const KEYS2: readonly string[] = ["libnode","nodeVersion","modules"];
+-const KEYS3: readonly string[] = ["profileName","prefix","initSymbol","sinkRegisterSymbol","collectSymbol","resultResetSymbol","threadInstances","callbackRegisterSymbol","callbacks","exports","trapOverlays","identity"];
++const KEYS3: readonly string[] = ["profileName","prefix","initSymbol","sinkRegisterSymbol","collectSymbol","resultResetSymbol","drainSymbol","threadInstances","callbackRegisterSymbol","callbacks","exports","trapOverlays","identity"];
+ const KEYS4: readonly string[] = ["int32Fields","int32Params","int32Returns","int32Locals","int32Elements","noThrow","acyclic","immortalGlobals","programLifetime","inlineArrays","singleOwner"];
+ const KEYS5: readonly string[] = ["kind","elem","optionalElements"];
+ const KEYS6: readonly string[] = ["kind"];
+@@ -708,6 +708,11 @@ function encIrLibSection(w: IrWriter, v: IrLibSection): void {
+     w.byte(1);
+     w.str(v.resultResetSymbol);
+   }
++  if (v.drainSymbol === null) w.byte(0);
++  else {
++    w.byte(1);
++    w.str(v.drainSymbol);
++  }
+   w.bool(v.threadInstances);
+   if (v.callbackRegisterSymbol === undefined) w.byte(0);
+   else {
+@@ -734,13 +739,14 @@ function decIrLibSection(r: IrReader): IrLibSection {
+   const f3 = r.str();
+   const f4 = r.tag(2, "IrModule.lib.collectSymbol") === 0 ? null : r.str();
+   const f5 = r.tag(2, "IrModule.lib.resultResetSymbol") === 0 ? null : r.str();
+-  const f6 = r.bool();
+-  const f7 = r.tag(2, "IrModule.lib.callbackRegisterSymbol") === 0 ? undefined : r.str();
+-  const f8 = r.tag(2, "IrModule.lib.callbacks") === 0 ? undefined : decT32(r);
+-  const f9 = decT33(r);
+-  const f10 = decT34(r);
+-  const f11 = r.tag(2, "IrModule.lib.identity") === 0 ? undefined : decIrLibIdentity(r);
+-  const o: IrLibSection = { profileName: f0, prefix: f1, initSymbol: f2, sinkRegisterSymbol: f3, collectSymbol: f4, resultResetSymbol: f5, threadInstances: f6, ...(f7 !== undefined ? { callbackRegisterSymbol: f7 } : {}), ...(f8 !== undefined ? { callbacks: f8 } : {}), exports: f9, trapOverlays: f10, ...(f11 !== undefined ? { identity: f11 } : {}) };
++  const f6 = r.tag(2, "IrModule.lib.drainSymbol") === 0 ? null : r.str();
++  const f7 = r.bool();
++  const f8 = r.tag(2, "IrModule.lib.callbackRegisterSymbol") === 0 ? undefined : r.str();
++  const f9 = r.tag(2, "IrModule.lib.callbacks") === 0 ? undefined : decT32(r);
++  const f10 = decT33(r);
++  const f11 = decT34(r);
++  const f12 = r.tag(2, "IrModule.lib.identity") === 0 ? undefined : decIrLibIdentity(r);
++  const o: IrLibSection = { profileName: f0, prefix: f1, initSymbol: f2, sinkRegisterSymbol: f3, collectSymbol: f4, resultResetSymbol: f5, drainSymbol: f6, threadInstances: f7, ...(f8 !== undefined ? { callbackRegisterSymbol: f8 } : {}), ...(f9 !== undefined ? { callbacks: f9 } : {}), exports: f10, trapOverlays: f11, ...(f12 !== undefined ? { identity: f12 } : {}) };
+   return o;
+ }
+ 
+diff --git a/packages/compiler/src/ir/function-references.test.ts b/packages/compiler/src/ir/function-references.test.ts
+index c940ff32..b4873f5e 100644
+--- a/packages/compiler/src/ir/function-references.test.ts
++++ b/packages/compiler/src/ir/function-references.test.ts
+@@ -210,6 +210,7 @@ const MODULE_FIELDS: Record<StringFields<Omit<IrModule, "functions">>, Role> = {
+   "lib.sinkRegisterSymbol": "other",
+   "lib.collectSymbol": "other",
+   "lib.resultResetSymbol": "other",
++  "lib.drainSymbol": "other",
+   "lib.callbackRegisterSymbol": "other",
+   "lib.callbacks[].name": "other",
+   "lib.callbacks[].unregisteredTrap": "other",
+@@ -394,6 +395,7 @@ const REFERENCE_FIXTURES: Record<string, () => IrModule> = {
+       sinkRegisterSymbol: "ref_sink",
+       collectSymbol: null,
+       resultResetSymbol: null,
++      drainSymbol: null,
+       threadInstances: false,
+       exports: [{ symbol: "ref_target", fnName: TARGET, params: ["f64"], returns: "void" }],
+       trapOverlays: [],
+diff --git a/packages/compiler/src/ir/ir.ts b/packages/compiler/src/ir/ir.ts
+index d024e975..09475679 100644
+--- a/packages/compiler/src/ir/ir.ts
++++ b/packages/compiler/src/ir/ir.ts
+@@ -1711,6 +1711,9 @@ export interface IrLibSection {
+   /** The declared result-arena reset entry; null selects the auto-reset
+    * posture (every entry prologue resets the arena). */
+   resultResetSymbol: string | null;
++  /** The declared job-checkpoint entry ("run the pending promise
++   * continuations, then return"), or null when the profile declares none. */
++  drainSymbol: string | null;
+   /** Thread-instanced state (the profile's abi.instance_per_thread): both
+    * backends emit the program TU's mutable statics — module globals,
+    * run-once guards, and the lazily-compiled regex literal caches — as
+diff --git a/packages/compiler/src/library/ir-policy.ts b/packages/compiler/src/library/ir-policy.ts
+index b91eb3bd..02012263 100644
+--- a/packages/compiler/src/library/ir-policy.ts
++++ b/packages/compiler/src/library/ir-policy.ts
+@@ -3,14 +3,17 @@ import { everyExprChild, everyModuleNode, everyStmtChild } from "../ir/traverse.
+ import { moduleRuntimeFeatures } from "../ir/runtime-features.js";
+ 
+ /* ── library mode's async_free gate ──────────────────────────────────────
+- * v1 library mode REQUIRES an async_free module graph (ratified): no async
++ * Library mode REQUIRES an async_free module graph (ratified): no async
+  * functions, no generators, no timers, no event-loop or ambient-process
+  * surface anywhere the entry reaches — a static fact of the graph, never a
+- * runtime observation. The detector below answers "what does this graph
+- * reach that a library artifact cannot link?", first offender with its source anchor;
+- * the structural consequence (scr_async.c / scr_child.c and every
+- * loop-hooked unit never join a library link) is safe exactly because this
+- * refusal ran first. */
++ * runtime observation. A host drain (the profile's abi.drain_symbol) admits
++ * async functions, promises and generators as queued jobs the host runs;
++ * only module evaluation must stay synchronous, and timers and the rest of
++ * the loop stay refused. The detector below answers "what does this graph
++ * reach that a library artifact cannot link?", first offender with its
++ * source anchor; the structural consequence (scr_child.c and every
++ * loop-hooked unit never join a library link, and scr_async.c joins one
++ * only beside a drain) is safe exactly because this refusal ran first. */
+ 
+ /** libCall families a v1 library artifact refuses, with the surface name the SC4005
+  * teaching uses. Prefix match over IrLibFn spellings. */
+@@ -37,6 +40,7 @@ const LIB_MODE_REFUSED_PREFIXES: readonly [string, string][] = [
+   ["process.stderrWriteBytesCb", "process.stderr.write completion callbacks"],
+   ["timers.", "the timers surface (setTimeout family)"],
+   ["tp.", "the timers/promises surface"],
++  ["abort.timeout", "the timers surface (AbortSignal.timeout)"],
+   ["cp.", "the child_process surface"],
+   ["child.", "the child_process surface"],
+   ["spawnRes.", "the child_process surface"],
+@@ -138,6 +142,22 @@ const LIB_MODE_REFUSED_PREFIXES: readonly [string, string][] = [
+   ["worker.broadcastChannel", "native worker threads"],
+ ];
+ 
++/** Kinds and calls that are queued jobs, not loop work: admitted when the
++ * profile declares abi.drain_symbol, because the host's drain runs them. */
++const LIB_MODE_DRAINED_KINDS: ReadonlySet<string> = new Set([
++  "promise",
++  "awaitExpr",
++  "awaitUnionExpr",
++  // Generators run on the fibers the drained unit carries.
++  "generator",
++  "yieldExpr",
++]);
++const LIB_MODE_DRAINED_FNS: ReadonlySet<string> = new Set([
++  "timers.queueMicrotask",
++  "timers.queueMicrotaskDyn",
++  "process.nextTick",
++]);
++
+ /** Value/type kinds whose mere presence means an excluded unit's code (or
+  * a fiber) would have to link. */
+ const LIB_MODE_REFUSED_KINDS: ReadonlyMap<string, string> = new Map([
+@@ -171,11 +191,22 @@ const LIB_MODE_REFUSED_KINDS: ReadonlyMap<string, string> = new Map([
+  * coarse moduleUses* predicates are the safety net behind the fine-grained
+  * table (a surface reached only through a spelling the table misses still
+  * refuses, anchored at the entry). */
+-export function moduleLibAsyncSurface(mod: IrModule): { surface: string; loc: SrcLoc } | null {
++export function moduleLibAsyncSurface(
++  mod: IrModule,
++  hostDrain = false,
++): { surface: string; loc: SrcLoc } | null {
++  // With a drain entry, promises, await and async functions are queued
++  // work the host runs; only module evaluation must stay sync, because
++  // init runs it and nothing can wait for it.
+   for (const fn of mod.functions) {
+-    if (fn.async === true)
+-      return { surface: `an async function ('${fn.name.replace(/^%/, "")}')`, loc: fn.loc };
+-    if (fn.generator !== undefined) {
++    if (fn.async === true && (!hostDrain || fn.name === mod.entry))
++      return {
++        surface: hostDrain
++          ? "top-level await (module evaluation is async)"
++          : `an async function ('${fn.name.replace(/^%/, "")}') without abi.drain_symbol`,
++        loc: fn.loc,
++      };
++    if (fn.generator !== undefined && !hostDrain) {
+       return { surface: `a generator function ('${fn.name.replace(/^%/, "")}')`, loc: fn.loc };
+     }
+   }
+@@ -184,6 +215,7 @@ export function moduleLibAsyncSurface(mod: IrModule): { surface: string; loc: Sr
+   const checkKind = (kind: string, loc: SrcLoc): boolean => {
+     const surface = LIB_MODE_REFUSED_KINDS.get(kind);
+     if (surface === undefined) return true;
++    if (hostDrain && LIB_MODE_DRAINED_KINDS.has(kind)) return true;
+     found = { surface, loc };
+     return false;
+   };
+@@ -193,6 +225,7 @@ export function moduleLibAsyncSurface(mod: IrModule): { surface: string; loc: Sr
+     expr: (node) => {
+       if (!checkKind(node.kind, node.loc)) return false;
+       if (node.kind === "libCall") {
++        if (hostDrain && LIB_MODE_DRAINED_FNS.has(node.fn)) return true;
+         for (const [prefix, surface] of LIB_MODE_REFUSED_PREFIXES) {
+           if (node.fn.startsWith(prefix)) {
+             found = { surface, loc: node.loc };
+@@ -221,9 +254,9 @@ export function moduleLibAsyncSurface(mod: IrModule): { surface: string; loc: Sr
+     [features.pki, "asymmetric KeyObjects, generateKeyPair, sign and verify"],
+     [features.fetch, "fetch"],
+     [features.eventTarget, "the EventTarget surface"],
+-    [features.abortSignal, "AbortController and AbortSignal"],
++    [features.abortSignal && !hostDrain, "AbortController and AbortSignal"],
+     [features.nodeTest, "the node:test surface"],
+-    [features.dynAsync, "the checked-dynamic async surface"],
++    [features.dynAsync && !hostDrain, "the checked-dynamic async surface"],
+     [features.dc, "the diagnostics_channel surface"],
+     [features.perfLoop, "the perf_hooks event-loop metrics"],
+     [features.nodeIsland, "calls into Node.js (@scriptc/node)"],
+diff --git a/packages/compiler/src/library/library-profile.ts b/packages/compiler/src/library/library-profile.ts
+index 0ae7c90b..86b76d3a 100644
+--- a/packages/compiler/src/library/library-profile.ts
++++ b/packages/compiler/src/library/library-profile.ts
+@@ -425,6 +425,12 @@ export interface LibraryProfile {
+   /** §4.3: declared → results accumulate until the host calls it; null →
+    * every entry prologue resets the result arena. */
+   resultResetSymbol: string | null;
++  /** The job checkpoint: declared → the archive exports an entry that runs
++   * the pending process.nextTick and promise-job queues to exhaustion and
++   * returns. It reads no clock, fires no timer, polls nothing and creates
++   * no thread: the host owns time and says when ready work runs. Null →
++   * no such entry, and async functions stay refused. */
++  drainSymbol: string | null;
+   /** Multi-instance library mode: true localizes every runtime-internal
+    * symbol so N archives with distinct prefixes link into one process (see
+    * the header contract). False (the default) produces the classic
+@@ -651,6 +657,7 @@ export function loadLibraryProfile(
+       "sink_register_symbol",
+       "collect_symbol",
+       "result_reset_symbol",
++      "drain_symbol",
+       "localize_runtime",
+       "instance_per_thread",
+       "callback_register_symbol",
+@@ -674,6 +681,7 @@ export function loadLibraryProfile(
+       prefix,
+       true,
+     );
++    const drainSymbol = symbolField(a["drain_symbol"], "abi.drain_symbol", prefix, true);
+     // Multi-instance library mode: strictly boolean when present (the field
+     // gates the artifact's whole link surface, so a truthy non-boolean is a
+     // refusal, never a coercion).
+@@ -687,6 +695,10 @@ export function loadLibraryProfile(
+       a["instance_per_thread"] === undefined
+         ? false
+         : req<boolean>(a["instance_per_thread"], "abi.instance_per_thread", "boolean");
++    if (drainSymbol !== null && instancePerThread)
++      throw new ProfileError(
++        "'abi.drain_symbol' cannot be combined with 'abi.instance_per_thread': thread-instanced libraries carry no job queues",
++      );
+     const callbackRegisterSymbol = symbolField(
+       a["callback_register_symbol"],
+       "abi.callback_register_symbol",
+@@ -956,6 +968,7 @@ export function loadLibraryProfile(
+     claim(sinkRegisterSymbol, "abi.sink_register_symbol");
+     claim(collectSymbol, "abi.collect_symbol");
+     claim(resultResetSymbol, "abi.result_reset_symbol");
++    claim(drainSymbol, "abi.drain_symbol");
+     claim(callbackRegisterSymbol, "abi.callback_register_symbol");
+     if (sidecar !== null) {
+       claim(sidecar.buildIdSymbol, "sidecar.build_id_symbol");
+@@ -1087,6 +1100,7 @@ export function loadLibraryProfile(
+         sinkRegisterSymbol,
+         collectSymbol,
+         resultResetSymbol,
++        drainSymbol,
+         localizeRuntime,
+         instancePerThread,
+         callbackRegisterSymbol,
+diff --git a/packages/compiler/src/library/prepare.ts b/packages/compiler/src/library/prepare.ts
+index 2e4f0fd5..dad795c0 100644
+--- a/packages/compiler/src/library/prepare.ts
++++ b/packages/compiler/src/library/prepare.ts
+@@ -255,6 +255,7 @@ function resolveLibrarySection(
+     sinkRegisterSymbol: profile.sinkRegisterSymbol,
+     collectSymbol: profile.collectSymbol,
+     resultResetSymbol: profile.resultResetSymbol,
++    drainSymbol: profile.drainSymbol,
+     threadInstances: profile.instancePerThread,
+     // Host-callback channels: declaration order is the runtime slot
+     // assignment, and the unregistered-call trap text is assembled HERE,
+@@ -636,6 +637,7 @@ export function prepareLibrary(
+         targetPlatform: buildPlatform,
+         // Library artifacts are static-tier only (two-tier design I2).
+         tierMode: "static-only",
++        hostDrain: profile.drainSymbol !== null,
+         ...(cbImports.length > 0 ? { ffiImports: cbImports } : {}),
+         ...(cbImports.length > 0 ? { libraryCallbacks: true } : {}),
+         // The profile-mapped exports are called from OUTSIDE the graph:
+@@ -690,7 +692,7 @@ export function prepareLibrary(
+     entryPath,
+   );
+   if ("diagnostics" in resolved) return fail(resolved.diagnostics);
+-  const asyncSurface = moduleLibAsyncSurface(mod);
++  const asyncSurface = moduleLibAsyncSurface(mod, profile.drainSymbol !== null);
+   if (asyncSurface !== null) {
+     return fail([libAsyncSurfaceDiag(asyncSurface.surface, asyncSurface.loc)]);
+   }
+@@ -815,6 +817,7 @@ export function libraryLocalizeSymbols(profile: LibraryProfile): string[] | unde
+         profile.sinkRegisterSymbol,
+         ...(profile.collectSymbol !== null ? [profile.collectSymbol] : []),
+         ...(profile.resultResetSymbol !== null ? [profile.resultResetSymbol] : []),
++        ...(profile.drainSymbol !== null ? [profile.drainSymbol] : []),
+         ...(profile.callbackRegisterSymbol !== null ? [profile.callbackRegisterSymbol] : []),
+         ...(profile.sidecar !== null
+           ? [profile.sidecar.buildIdSymbol, profile.sidecar.abiVersionSymbol]
+@@ -831,6 +834,7 @@ export function libraryWasmExports(profile: LibraryProfile): string[] {
+     "scriptc_free",
+     ...(profile.collectSymbol === null ? [] : [profile.collectSymbol]),
+     ...(profile.resultResetSymbol === null ? [] : [profile.resultResetSymbol]),
++    ...(profile.drainSymbol === null ? [] : [profile.drainSymbol]),
+     ...(profile.sidecar === null
+       ? []
+       : [profile.sidecar.buildIdSymbol, profile.sidecar.abiVersionSymbol]),
+@@ -848,6 +852,7 @@ export function libraryWasmRefusal(
+     profile.sinkRegisterSymbol,
+     profile.collectSymbol,
+     profile.resultResetSymbol,
++    profile.drainSymbol,
+     profile.callbackRegisterSymbol,
+     ...profile.exports.map((entry) => entry.symbol),
+     profile.sidecar?.buildIdSymbol,
+diff --git a/packages/compiler/src/library/sidecar.ts b/packages/compiler/src/library/sidecar.ts
+index 7b6e3d6f..c095e593 100644
+--- a/packages/compiler/src/library/sidecar.ts
++++ b/packages/compiler/src/library/sidecar.ts
+@@ -263,6 +263,7 @@ export function abiExportSuffixes(profile: LibraryProfile): string[] {
+   out.push(strip(profile.initSymbol));
+   if (profile.collectSymbol !== null) out.push(strip(profile.collectSymbol));
+   if (profile.resultResetSymbol !== null) out.push(strip(profile.resultResetSymbol));
++  if (profile.drainSymbol !== null) out.push(strip(profile.drainSymbol));
+   for (const e of profile.exports) out.push(strip(e.symbol));
+   return out;
+ }
+diff --git a/packages/compiler/src/native/compiler.ts b/packages/compiler/src/native/compiler.ts
+index fead4fe3..5c5f4c30 100644
+--- a/packages/compiler/src/native/compiler.ts
++++ b/packages/compiler/src/native/compiler.ts
+@@ -1010,7 +1010,7 @@ export class NativeCompiler {
+         toolchain.runtimePackRoot,
+         toolchain.target,
+         toolchain.compilerVersion,
+-        features,
++        { ...features, hostDrain: profile.drainSymbol !== null },
+         profile.optimization,
+         profile.instancePerThread ? "library-thread" : "library",
+         this.runtimePackStore(),
+diff --git a/packages/runtime-pack-common/library-matrix.mjs b/packages/runtime-pack-common/library-matrix.mjs
+index 4f7e3880..9e2c6518 100644
+--- a/packages/runtime-pack-common/library-matrix.mjs
++++ b/packages/runtime-pack-common/library-matrix.mjs
+@@ -1,16 +1,6 @@
+ /** Runtime library modes have distinct trap and state ownership contracts. */
+ export function withLibraryRuntimeFlavors(matrix) {
+-  // A wasm pack carries the EventTarget unit in every flavor (AbortSignal
+-  // dispatches through it, and the wasm build lists it in extraRuntimeSources),
+-  // and that unit propagates an abort through the async unit's spawn-after.
+-  // Omitting scr_async.c there leaves scr_async_spawn_after and the promise
+-  // calls it makes undefined when a library flavor links.
+-  const omitted = new Set([
+-    ...(matrix.target.object_format === "wasm" ? [] : ["scr_async.c"]),
+-    "scr_crypto_async.c",
+-    "scr_child.c",
+-    "scr_ffi.c",
+-  ]);
++  const omitted = new Set(["scr_crypto_async.c", "scr_child.c", "scr_ffi.c"]);
+   const optional = new Set([
+     "scr_regex.c",
+     "scr_path_win32_relative.c",
+@@ -51,10 +41,20 @@ export function withLibraryRuntimeFlavors(matrix) {
+     // the installer, so the library flavors carry the unit the executable
+     // flavors compile.
+     "scr_global_host_absent.c",
++    // Checked-dynamic promises: a library whose profile names a drain
++    // links the unit when its program awaits a dynamic value.
++    "scr_async_dyn.c",
++    // A generator that binds its parameters at the call, or reads `this`.
++    "scr_gen_bind.c",
++    "scr_gen_receiver.c",
+     // A checked cast of a dynamic value to a declared type.
+     "scr_decl_adopt.c",
+     // A class test's prototype read, as of `instanceof` on a dynamic value.
+     "scr_dyn_class_test.c",
++    // AbortController and AbortSignal without the fetch transport, over
++    // the EventTarget unit their listeners use.
++    "scr_abort.c",
++    "scr_event_target.c",
+   ]);
+   const libraryUnits = [
+     ...matrix.runtime_units.filter(
+@@ -67,26 +67,88 @@ export function withLibraryRuntimeFlavors(matrix) {
+     },
+   ].map((unit) => ({
+     ...unit,
++    predicate: libraryPredicate(unit, matrix.target.object_format),
+     // Libraries run neither workers nor the young-in nursery (an
+-    // executable-only experiment), and they carry no promise unit, so no
+-    // promise adapter exists for a checked-dynamic key to name.
+-    variants: unit.variants.filter(
+-      (variant) =>
+-        !variant.defines.includes("SCR_WORKERS") &&
+-        !variant.defines.includes("SCR_YIN") &&
+-        !variant.defines.includes("SCR_DYN_PROMISE_KEYS"),
++    // executable-only experiment).
++    variants: withHostDrainBuilds(
++      unit.source,
++      unit.variants.filter(
++        (variant) =>
++          !variant.defines.includes("SCR_WORKERS") && !variant.defines.includes("SCR_YIN"),
++      ),
+     ),
+   }));
+   const flavors = { ...matrix.flavors };
+   for (const [flavor, spec] of Object.entries(matrix.flavors)) {
+     flavors[`library-${flavor}`] = { ...spec, defines: ["SCR_LIB"], runtime_units: libraryUnits };
+     if (matrix.target.object_format !== "wasm") {
++      // scr_async.c's queue tails are initialized with addresses, which
++      // thread-local storage cannot take: thread-instanced archives stay
++      // promise-free for now, and a profile refuses a drain beside them.
+       flavors[`library-thread-${flavor}`] = {
+         ...spec,
+         defines: ["SCR_LIB", "SCR_THREAD_INSTANCES"],
+-        runtime_units: libraryUnits,
++        runtime_units: libraryUnits
++          .filter((unit) => unit.source !== "scr_async.c")
++          .map((unit) => ({
++            ...unit,
++            variants: unit.variants.filter((variant) => variant.when.hostDrain !== true),
++          })),
+       };
+     }
+   }
+   return { ...matrix, flavors };
+ }
++
++/** The promise units link into a library only beside a host drain
++ * (abi.drain_symbol), which runs their jobs. A wasm pack carries the
++ * EventTarget unit in every flavor (AbortSignal dispatches through it, and
++ * the wasm build lists it in extraRuntimeSources), and that unit propagates
++ * an abort through the async unit's spawn-after, so a wasm library links
++ * scr_async.c whatever the profile says. */
++function libraryPredicate(unit, objectFormat) {
++  if (unit.source === "scr_async.c") return objectFormat === "wasm" ? unit.predicate : "hostDrain";
++  // The checked-dynamic promise unit calls the promise unit throughout.
++  if (unit.source === "scr_async_dyn.c")
++    return { ...unit.predicate, all: ["hostDrain", ...(unit.predicate.all ?? [])] };
++  return unit.predicate;
++}
++
++/** The library builds of units that differ beside a host drain.
++ *
++ * A checked-dynamic Map or Set keys a boxed promise by the identity cell its
++ * adapters share (scr_map.c's SCR_DYN_PROMISE_KEYS build, selected by
++ * dynPromiseKeys, the predicate of scr_async_dyn.c). That build calls the
++ * promise unit, which a library links only beside a drain, so a library
++ * selects it only then.
++ *
++ * The invoke unit's SCR_HOST_DRAIN build dispatches then, catch and finally
++ * on a promise receiver. A library links its archive into the embedder's
++ * program, where the linker takes an archive member only for a symbol still
++ * undefined: once the invoke unit's weak constructor references or stubs are
++ * in, the abort and EventTarget units never load. So a library with
++ * AbortSignal, which only a drain admits, takes the build that also names
++ * those constructors strongly (SCR_DYN_CONSTRUCTOR_UNITS). */
++function withHostDrainBuilds(source, variants) {
++  if (source === "scr_map.c")
++    return variants.map((variant) =>
++      variant.defines.includes("SCR_DYN_PROMISE_KEYS")
++        ? { ...variant, when: { ...variant.when, hostDrain: true } }
++        : variant,
++    );
++  if (source !== "scr_dyn_invoke.c") return variants;
++  const twin = (prefix, when, defines) =>
++    variants.map((variant) => ({
++      id: variant.id === "default" ? prefix : `${prefix}-${variant.id}`,
++      when: { ...variant.when, ...when },
++      defines: [...variant.defines, ...defines],
++    }));
++  return [
++    ...variants,
++    ...twin("host-drain", { hostDrain: true }, ["SCR_HOST_DRAIN"]),
++    ...twin("host-drain-constructor-units", { hostDrain: true, abortSignal: true }, [
++      "SCR_HOST_DRAIN",
++      "SCR_DYN_CONSTRUCTOR_UNITS",
++    ]),
++  ];
++}
+diff --git a/packages/runtime-pack-common/test/library-matrix.test.ts b/packages/runtime-pack-common/test/library-matrix.test.ts
+index 2ff4480a..e112135e 100644
+--- a/packages/runtime-pack-common/test/library-matrix.test.ts
++++ b/packages/runtime-pack-common/test/library-matrix.test.ts
+@@ -29,8 +29,14 @@ test("library pack modes preserve pure runtime features and exclude ambient even
+       expect(flavor.optimization).toBe(optimization === "release" ? "-O2" : "-O0");
+       const sources = flavor.runtime_units.map((unit) => unit.source);
+       expect(sources).toContain("scr_library.c");
++      // The promise unit joins only a library whose profile names a drain,
++      // and never a thread-instanced one.
++      if (mode === "library")
++        expect(flavor.runtime_units.find((unit) => unit.source === "scr_async.c").predicate).toBe(
++          "hostDrain",
++        );
++      else expect(sources).not.toContain("scr_async.c");
+       for (const source of [
+-        "scr_async.c",
+         "scr_crypto_async.c",
+         "scr_child.c",
+         "scr_ffi.c",
+@@ -73,6 +79,43 @@ test("library pack modes preserve pure runtime features and exclude ambient even
+   expect(matrix.runtime_units.some((unit) => unit.source === "scr_library.c")).toBe(false);
+ });
+ 
++test("library builds that call the promise units need a host drain", () => {
++  for (const object_format of ["elf", "macho", "coff", "wasm"]) {
++    const pack = createRuntimePackMatrix({
++      target: { object_format },
++      compileFlags: [],
++      systemLibraries: [],
++    });
++    const units = pack.flavors["library-release"].runtime_units;
++    const unit = (source: string) => units.find((entry) => entry.source === source);
++    expect(unit("scr_async_dyn.c").predicate.all).toEqual(["hostDrain"]);
++    // A boxed promise keys a dynamic Map by its identity cell only where the
++    // promise unit links.
++    expect(
++      unit("scr_map.c").variants.find((variant) => variant.defines.includes("SCR_DYN_PROMISE_KEYS"))
++        .when,
++    ).toMatchObject({ dynPromiseKeys: true, hostDrain: true });
++    // Promise dispatch through an untyped value, and AbortSignal's
++    // constructors named strongly beside it.
++    const invoke = unit("scr_dyn_invoke.c").variants;
++    expect(invoke.find((variant) => variant.id === "host-drain")).toMatchObject({
++      when: { hostDrain: true },
++      defines: expect.arrayContaining(["SCR_HOST_DRAIN"]),
++    });
++    expect(invoke.find((variant) => variant.id === "host-drain-constructor-units")).toMatchObject({
++      when: { hostDrain: true, abortSignal: true },
++      defines: expect.arrayContaining(["SCR_HOST_DRAIN", "SCR_DYN_CONSTRUCTOR_UNITS"]),
++    });
++    for (const variant of invoke)
++      expect(variant.defines.includes("SCR_DYN_CONSTRUCTOR_UNITS")).toBe(
++        variant.when.abortSignal === true,
++      );
++    if (object_format === "wasm") continue;
++    for (const entry of pack.flavors["library-thread-release"].runtime_units)
++      for (const variant of entry.variants) expect(variant.when.hostDrain).toBeUndefined();
++  }
++});
++
+ test("library flavors keep the kept-source read for a record-to-record conversion", () => {
+   // A library whose program projects a record calls scr_record_source_get, so
+   // its flavors must carry the same optional unit the executable flavors do
+diff --git a/packages/runtime/src/scr_async.c b/packages/runtime/src/scr_async.c
+index 3097c00f..98614892 100644
+--- a/packages/runtime/src/scr_async.c
++++ b/packages/runtime/src/scr_async.c
+@@ -2738,6 +2738,20 @@ static void scr_track_rejection(ScrPromise *p) {
+   scr_maybe_unhandled[scr_nunhandled++] = scr_promise_retain(p);
+ }
+ 
++/* The rejections the runtime tracks that nobody observed yet; entries
++ * observed since they were tracked leave the ledger, as they leave it in
++ * a report. */
++static bool scr_unobserved_rejections(void) {
++  size_t kept = 0;
++  for (size_t i = 0; i < scr_nunhandled; i++) {
++    ScrPromise *p = scr_maybe_unhandled[i];
++    if (p->state == SCR_PROM_REJECTED && !scr_prom_observed(p)) scr_maybe_unhandled[kept++] = p;
++    else scr_promise_release(p);
++  }
++  scr_nunhandled = kept;
++  return kept > 0;
++}
++
+ /* ── context switching (ASan-annotated) ───────────────────────────────── */
+ 
+ #ifdef SCR_ASAN_FIBERS
+@@ -7069,20 +7083,6 @@ void scr_loop_hosted_settle_run(void) {
+   }
+ }
+ 
+-/* The rejections the runtime tracks that nobody observed yet; entries
+- * observed since they were tracked leave the ledger, as they leave it in
+- * a report. */
+-static bool scr_hosted_unobserved_rejections(void) {
+-  size_t kept = 0;
+-  for (size_t i = 0; i < scr_nunhandled; i++) {
+-    ScrPromise *p = scr_maybe_unhandled[i];
+-    if (p->state == SCR_PROM_REJECTED && !scr_prom_observed(p)) scr_maybe_unhandled[kept++] = p;
+-    else scr_promise_release(p);
+-  }
+-  scr_nunhandled = kept;
+-  return kept > 0;
+-}
+-
+ /* Runs the rest of Node's turn from inside a tick: the tick queue to
+  * exhaustion, the microtasks, and again while a tick is queued, then
+  * Node's decision about its own rejections (the bootstrap calls Node's
+@@ -7106,7 +7106,7 @@ static SCR_TL bool scr_hosted_deciding = false;
+  * them, the turn goes round once more, as Node's does after its own
+  * listeners: what they queued belongs to this turn. */
+ static void scr_hosted_deciding_tick(void) {
+-  while (scr_hosted_finish_turn() && scr_hosted_unobserved_rejections()) {
++  while (scr_hosted_finish_turn() && scr_unobserved_rejections()) {
+     scr_drain_rejection_handled_or_uncaught();
+     if (scr_report_unhandled_rejections()) {
+       scr_discard_unhandled_rejections();
+@@ -7134,7 +7134,7 @@ void scr_loop_hosted_microtasks_done(void) {
+    * 'rejectionHandled' now, in this turn's tick phase. */
+   scr_drain_rejection_handled_or_uncaught();
+   if (scr_nunhandled == 0 || scr_hosted_deciding) return;
+-  if (!scr_hosted_unobserved_rejections()) return;
++  if (!scr_unobserved_rejections()) return;
+   const ScrPromise *root = scr_loop_root;
+   if (root != NULL && root->state == SCR_PROM_REJECTED && !scr_prom_observed(root) &&
+       !root->top_level_handled) {
+@@ -7509,6 +7509,27 @@ bool scr_loop_drain_checkpoint(void) {
+   return scr_loop_run_checkpoint();
+ }
+ 
++/* The host-callable job checkpoint (library mode's abi.drain_symbol): the
++ * loop's own checkpoint (ticks, then promise jobs, to joint exhaustion), and
++ * nothing more. It reads no clock, fires no timer, polls nothing and creates
++ * no thread, so a library whose host owns the thread runs ready
++ * continuations without an event loop. The host calls it from its own
++ * frame, never from a host callback (the entry prologue refuses that), so it
++ * starts on main with no exception pending.
++ *
++ * Its end is the end of Node's turn: a rejection nobody observed by then is
++ * unhandled, and Node's default (--unhandled-rejections=throw) raises it as
++ * an uncaught exception. The first one is rethrown for the entry's epilogue
++ * to report through the sink, and the ledger lets go of every other entry,
++ * so a rejection the program caught is released by the drain that saw it
++ * caught. A throw that escapes a job stays pending for the same report. */
++void scr_drain_jobs(void) {
++  if (!scr_loop_run_checkpoint() || scr_exc_pending()) return;
++  if (!scr_unobserved_rejections()) return;
++  scr_promise_rethrow(scr_maybe_unhandled[0]);
++  scr_discard_unhandled_rejections();
++}
++
+ /* Defined beside the death rule at the end of the pass (the 'beforeExit'
+  * branch re-tests it after listeners ran). */
+ static bool scr_loop_has_reffed_work(void);
+diff --git a/packages/runtime/src/scr_async.h b/packages/runtime/src/scr_async.h
+index 7d867679..447214eb 100644
+--- a/packages/runtime/src/scr_async.h
++++ b/packages/runtime/src/scr_async.h
+@@ -872,4 +872,9 @@ extern SCR_TL void (*scr_raw_tick_teardown_hook)(void);
+ bool scr_loop_drain_checkpoint(void);
+ void scr_nticks_teardown(void);
+ 
++/* The host-callable job checkpoint (library mode's abi.drain_symbol): runs
++ * the ready ticks and promise jobs, then raises the first rejection nobody
++ * observed as the pending exception. */
++void scr_drain_jobs(void);
++
+ #endif /* SCR_ASYNC_H */
+diff --git a/packages/runtime/src/scr_dyn_invoke.c b/packages/runtime/src/scr_dyn_invoke.c
+index 4159f236..e55a71df 100644
+--- a/packages/runtime/src/scr_dyn_invoke.c
++++ b/packages/runtime/src/scr_dyn_invoke.c
+@@ -2039,10 +2039,13 @@ static ScrDyn *scr_dyn_invoke_impl(
+   /* PROMISE receivers: the then/catch/finally reactions are native
+    * reactions (scr_dyn_promise_then — microtask-exact ordering); every
+    * other Promise.prototype name is `then`-adjacent sugar JS doesn't
+-   * have, so the not-a-function answer IS the JS answer. */
++   * have, so the not-a-function answer IS the JS answer. A library links
++   * the promise units only with a host drain (abi.drain_symbol), and its
++   * build of this unit (SCR_HOST_DRAIN) dispatches as an executable does;
++   * without one a promise value never compiles. */
+   if (recv->kind == SCR_DYN_PROMISE) {
+-#ifdef SCR_LIB
+-    scr_trap("scriptc: promise dispatch is unavailable in library mode\n");
++#if defined(SCR_LIB) && !defined(SCR_HOST_DRAIN)
++    scr_trap("scriptc: promise dispatch is unavailable in a library without abi.drain_symbol\n");
+ #else
+     if ((mid == DYN_M_then)) {
+       return scr_dyn_promise_then(recv->v.promise, argc >= 1 ? args[0] : NULL,
+@@ -2594,7 +2597,20 @@ extern ScrError *scr_domex_new(const ScrDyn *message, const ScrDyn *name_or_opti
+  * them. The linked flags answer the capability tests the NULL checks give on
+  * the other formats — a defined stub can no longer be told apart by its
+  * address. */
+-#if defined(__APPLE__)
++#if defined(SCR_DYN_CONSTRUCTOR_UNITS)
++/* A library that links the abort and EventTarget units names them strongly.
++ * Its archive members load only for a symbol still undefined: on Mach-O the
++ * weak stubs below would answer whenever this unit loads before them, and on
++ * the other formats a weak undefined reference loads no member at all, so a
++ * library that builds them only through a dynamic constructor would find
++ * them missing. */
++extern ScrDyn *scr_fetch_abort_controller_new(void);
++extern ScrDyn *scr_event_target_new(void);
++extern ScrDyn *scr_event_new(ScrDyn *args);
++extern ScrDyn *scr_custom_event_new(ScrDyn *args);
++static bool dyn_abort_available(void) { return true; }
++static bool dyn_event_available(void) { return true; }
++#elif defined(__APPLE__)
+ __attribute__((weak)) int scr_dyn_abort_unit_linked = 0;
+ __attribute__((weak)) int scr_dyn_event_target_unit_linked = 0;
+ __attribute__((weak)) ScrDyn *scr_fetch_abort_controller_new(void) { return NULL; }
+diff --git a/tests/harness/library-asyncfree.test.ts b/tests/harness/library-asyncfree.test.ts
+index eb63afcf..a27a23ce 100644
+--- a/tests/harness/library-asyncfree.test.ts
++++ b/tests/harness/library-asyncfree.test.ts
+@@ -16,7 +16,7 @@ const cacheDir = join(repoRoot, "node_modules/.cache/scriptc-tests");
+  * builds, so they must never share build dirs. */
+ const flavor = process.env["SCRIPTC_SAN"] === "1" ? "san" : "plain";
+ 
+-async function surfaceOf(name: string, source: string): Promise<string | null> {
++async function surfaceOf(name: string, source: string, hostDrain = false): Promise<string | null> {
+   const outDir = join(cacheDir, `lib-asyncfree-${flavor}`, name);
+   mkdirSync(outDir, { recursive: true });
+   const entry = join(outDir, "main.ts");
+@@ -31,7 +31,7 @@ async function surfaceOf(name: string, source: string): Promise<string | null> {
+     throw new Error(result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
+   }
+   const mod = JSON.parse(readFileSync(result.irPath!, "utf8")) as ir.IrModule;
+-  const hit = ir.moduleLibAsyncSurface(mod);
++  const hit = ir.moduleLibAsyncSurface(mod, hostDrain);
+   if (hit !== null) {
+     // The anchor must be usable (a real file offset or the entry fallback).
+     expect(hit.loc.file.length).toBeGreaterThan(0);
+@@ -101,6 +101,19 @@ describe("async_free detection over the IR", () => {
+       ),
+     ).toContain("AbortController");
+   });
++
++  test("beside a drain, AbortController links and AbortSignal.timeout refuses as a timer", async () => {
++    const controller = `const c = new AbortController();\nc.abort();\nconsole.log(c.signal.aborted);\n`;
++    expect(await surfaceOf("abort-drain", controller, true)).toBeNull();
++    const timeout = `const s = AbortSignal.timeout(5);\nconsole.log(s.aborted);\n`;
++    expect(await surfaceOf("abort-timeout", timeout, true)).toContain("AbortSignal.timeout");
++  });
++
++  test("beside a drain, process.nextTick queues for the host's drain", async () => {
++    const tick = `process.nextTick(() => console.log("t"));\n`;
++    expect(await surfaceOf("nexttick-drain", tick, true)).toBeNull();
++  });
++
+   test("the event-loop metrics refuse", async () => {
+     expect(
+       await surfaceOf(
+diff --git a/tests/harness/library-drain.test.ts b/tests/harness/library-drain.test.ts
+new file mode 100644
+index 00000000..26f00761
+--- /dev/null
++++ b/tests/harness/library-drain.test.ts
+@@ -0,0 +1,158 @@
++/* Library mode's host drain (the profile's abi.drain_symbol): synchronous
++ * exports start async work, and the work runs when the host calls the
++ * drain. The probe (tests/library-mode/drain) checks that nothing runs
++ * before the drain and that a tick runs before promise jobs, as in Node; that
++ * a promise reached through an untyped value dispatches its then; that a
++ * rejection the program catches is released by the drain (over many calls,
++ * then a re-init, whose zero-live-heap check the sanitized build arms); and
++ * that a rejection nobody handles reaches the sink once, as an escaped
++ * exception. The refusals that keep a drain sound are checked at build time. */
++import { execFileSync, spawnSync } from "node:child_process";
++import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
++import { join } from "node:path";
++import { describe, expect, test } from "vitest";
++import { compileLibrary, type ScrDiagnostic } from "@scriptc/compiler";
++
++const repoRoot = join(import.meta.dirname, "../..");
++const fixture = join(repoRoot, "tests/library-mode/drain");
++const platformTest = process.env["SCRIPTC_PORTABLE_ONLY"] === "1" ? test.skip : test;
++/* The plain and SCRIPTC_SAN=1 suites may run concurrently, so their build
++ * dirs carry the suite flavor. */
++const flavor = process.env["SCRIPTC_SAN"] === "1" ? "san" : "plain";
++const cacheDir = join(repoRoot, "node_modules/.cache/scriptc-tests/library-drain", flavor);
++
++async function buildDrain(sanitize: boolean): Promise<string> {
++  const outDir = join(cacheDir, sanitize ? "fixture-san" : "fixture");
++  mkdirSync(outDir, { recursive: true });
++  const profile = JSON.parse(readFileSync(join(fixture, "profile.json"), "utf8")) as {
++    entry: string;
++  };
++  profile.entry = join(fixture, profile.entry);
++  const profilePath = join(outDir, "profile.json");
++  writeFileSync(profilePath, JSON.stringify(profile, null, 2));
++  const result = await compileLibrary({ profilePath, outDir, sanitize });
++  if (!result.ok)
++    throw new Error(result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
++  const bin = join(outDir, "probe");
++  execFileSync("clang", [
++    "-std=c11",
++    ...(sanitize ? ["-fsanitize=address"] : []),
++    join(fixture, "probe.c"),
++    result.archivePath,
++    "-lm",
++    "-o",
++    bin,
++  ]);
++  return bin;
++}
++
++function runProbe(bin: string, mode: string) {
++  const r = spawnSync(bin, [mode], { encoding: "utf8", timeout: 60_000 });
++  return { stdout: r.stdout ?? "", stderr: r.stderr ?? "", status: r.status, signal: r.signal };
++}
++
++const JOBS = `before drain: []
++after drain: [tick;double 42;]
++untyped: [untyped 8;]
++caught x1000: ok
++reinit: ok
++`;
++
++const UNCAUGHT = `queued
++sink[1]:Uncaught Error: boom|SC4013|dr_drain
++sink calls: 1
++`;
++
++describe("library host drain", () => {
++  for (const sanitize of [false, true]) {
++    const lane = sanitize ? " under ASan + the RC audit" : "";
++    platformTest(`the drain runs queued work and reports unhandled rejections${lane}`, async () => {
++      const probe = await buildDrain(sanitize);
++      const jobs = runProbe(probe, "jobs");
++      expect(jobs.stderr).toBe("");
++      expect({ status: jobs.status, stdout: jobs.stdout }).toEqual({ status: 0, stdout: JOBS });
++      const uncaught = runProbe(probe, "uncaught");
++      expect(uncaught.stderr).not.toContain("LeakSanitizer");
++      expect({ status: uncaught.status, stdout: uncaught.stdout }).toEqual({
++        status: 0,
++        stdout: UNCAUGHT,
++      });
++    });
++  }
++});
++
++/* ── build-time refusals ─────────────────────────────────────────────── */
++
++async function diagnosticsOf(
++  name: string,
++  files: Record<string, string>,
++  abi: Record<string, unknown> = {},
++): Promise<ScrDiagnostic[]> {
++  const outDir = join(cacheDir, name);
++  mkdirSync(outDir, { recursive: true });
++  for (const [file, text] of Object.entries(files)) writeFileSync(join(outDir, file), text);
++  const profilePath = join(outDir, "profile.json");
++  writeFileSync(
++    profilePath,
++    JSON.stringify({
++      profile_format: 1,
++      name,
++      entry: "lib.ts",
++      emission: "llvm",
++      abi: {
++        prefix: "rf_",
++        init_symbol: "rf_init",
++        sink_register_symbol: "rf_sink",
++        drain_symbol: "rf_drain",
++        ...abi,
++      },
++      exports: [{ export: "run", symbol: "rf_run", params: [], returns: "void" }],
++    }),
++  );
++  const result = await compileLibrary({ profilePath, outDir });
++  return result.ok ? [] : result.diagnostics;
++}
++
++const RUN = `export function run(): void {\n  void work();\n}\nasync function work(): Promise<void> {\n  await null;\n}\n`;
++
++describe("library host drain refusals", () => {
++  test("a thread-instanced profile cannot declare a drain", async () => {
++    const diagnostics = await diagnosticsOf(
++      "drain-threads",
++      { "lib.ts": RUN },
++      { instance_per_thread: true },
++    );
++    expect(diagnostics.map((d) => d.code)).toEqual(["SC4001"]);
++    expect(diagnostics[0]!.message).toContain(
++      "'abi.drain_symbol' cannot be combined with 'abi.instance_per_thread'",
++    );
++  });
++
++  test("without a drain, an async function refuses", async () => {
++    const diagnostics = await diagnosticsOf(
++      "drain-absent",
++      { "lib.ts": RUN },
++      { drain_symbol: null },
++    );
++    expect(diagnostics.map((d) => d.code)).toEqual(["SC4005"]);
++    expect(diagnostics[0]!.message).toContain(
++      "an async function ('work') without abi.drain_symbol",
++    );
++  });
++
++  test("beside a drain, top-level await refuses in the entry and in a module it imports", async () => {
++    const entry = await diagnosticsOf("drain-tla", { "lib.ts": `await null;\n${RUN}` });
++    expect(entry.map((d) => d.code)).toEqual(["SC4005"]);
++    expect(entry[0]!.message).toContain("top-level await (module evaluation is async)");
++    const imported = await diagnosticsOf("drain-tla-import", {
++      "lib.ts": `import { ready } from "./dep.js";\n${RUN.replace("void work();", "void work();\n  void ready;")}`,
++      "dep.ts": `await null;\nexport const ready = true;\n`,
++    });
++    expect(imported.map((d) => d.code)).toEqual(["SC4005"]);
++    expect(imported[0]!.message).toContain("top-level await (module evaluation is async)");
++  });
++
++  test("beside a drain, the async function compiles", async () => {
++    expect(await diagnosticsOf("drain-ok", { "lib.ts": RUN })).toEqual([]);
++  });
++});
+diff --git a/tests/library-mode/drain/lib.ts b/tests/library-mode/drain/lib.ts
+new file mode 100644
+index 00000000..0f6a332d
+--- /dev/null
++++ b/tests/library-mode/drain/lib.ts
+@@ -0,0 +1,53 @@
++// Host drain fixture: synchronous exports start async work, and the work
++// runs when the host calls the profile's abi.drain_symbol.
++import { chain } from "./work.mjs";
++
++let log = "";
++
++async function double(n: number): Promise<number> {
++  await Promise.resolve();
++  return n * 2;
++}
++
++async function failing(): Promise<number> {
++  await Promise.resolve();
++  throw new Error("boom");
++}
++
++async function recover(): Promise<void> {
++  try {
++    await failing();
++  } catch (e) {
++    log += `caught ${(e as Error).message}\n`;
++  }
++}
++
++export function start(n: number): void {
++  void double(n).then((v) => {
++    log += `double ${v}\n`;
++  });
++  process.nextTick(() => {
++    log += "tick\n";
++  });
++}
++
++// A promise held as an untyped value dispatches its then (work.mjs).
++export function untyped(n: number): void {
++  chain(n, (v: number) => {
++    log += `untyped ${v}\n`;
++  });
++}
++
++export function caught(): void {
++  void recover();
++}
++
++export function uncaught(): void {
++  void failing();
++}
++
++export function take(): string {
++  const out = log;
++  log = "";
++  return out;
++}
+diff --git a/tests/library-mode/drain/probe.c b/tests/library-mode/drain/probe.c
+new file mode 100644
+index 00000000..ef9a59c0
+--- /dev/null
++++ b/tests/library-mode/drain/probe.c
+@@ -0,0 +1,88 @@
++/* Host drain probe, mode-selected by argv[1]:
++ *   jobs      — an export queues a tick and promise jobs; none runs until
++ *               the drain, which runs the tick first, as Node does; a
++ *               promise reached through an untyped value dispatches its
++ *               then; a rejection the program catches, once per call over
++ *               many calls, and a re-init (the sanitized lane's zero-live
++ *               heap check) shows the drain released every one
++ *   uncaught  — a rejection nobody handles reaches the sink at the end of
++ *               the drain as an escaped exception, exactly once */
++#include <setjmp.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <string.h>
++
++extern void dr_init(void);
++extern void dr_set_panic_sink(void (*fn)(void *, const uint8_t *, size_t, uint64_t), void *ctx);
++extern void dr_drain(void);
++extern void dr_start(double n);
++extern void dr_untyped(double n);
++extern void dr_caught(void);
++extern void dr_uncaught(void);
++extern void dr_take(const uint8_t **out, size_t *out_len);
++
++static jmp_buf trap_jmp;
++static int sink_calls = 0;
++
++static void sink(void *ctx, const uint8_t *msg, size_t len, uint64_t addr) {
++  (void)ctx;
++  (void)addr;
++  sink_calls++;
++  /* The structured message: 0x01 text 0x1F code 0x1F symbol. */
++  printf("sink[%d]:", sink_calls);
++  for (size_t i = 1; i < len; i++) {
++    if (msg[i] == 0x1f) printf("|");
++    else if (msg[i] != '\n') putchar(msg[i]);
++  }
++  printf("\n");
++  longjmp(trap_jmp, 1);
++}
++
++static void show(const char *label) {
++  const uint8_t *s;
++  size_t n;
++  dr_take(&s, &n);
++  printf("%s: [", label);
++  for (size_t i = 0; i < n; i++) putchar(s[i] == '\n' ? ';' : s[i]);
++  printf("]\n");
++}
++
++int main(int argc, char **argv) {
++  const char *mode = argc > 1 ? argv[1] : "jobs";
++  dr_set_panic_sink(sink, NULL);
++  dr_init();
++  if (strcmp(mode, "jobs") == 0) {
++    if (setjmp(trap_jmp) != 0) return 1;
++    dr_start(21);
++    show("before drain");
++    dr_drain();
++    show("after drain");
++    dr_untyped(4);
++    dr_drain();
++    show("untyped");
++    int same = 1;
++    for (int i = 0; i < 1000; i++) {
++      dr_caught();
++      dr_drain();
++      const uint8_t *s;
++      size_t n;
++      dr_take(&s, &n);
++      if (n != strlen("caught boom\n") || memcmp(s, "caught boom\n", n) != 0) same = 0;
++    }
++    printf("caught x1000: %s\n", same ? "ok" : "MISMATCH");
++    dr_init();
++    printf("reinit: ok\n");
++    return 0;
++  }
++  if (strcmp(mode, "uncaught") == 0) {
++    if (setjmp(trap_jmp) == 0) {
++      dr_uncaught();
++      printf("queued\n");
++      dr_drain();
++      printf("UNREACHABLE\n");
++    }
++    printf("sink calls: %d\n", sink_calls);
++    return 0;
++  }
++  return 2;
++}
+diff --git a/tests/library-mode/drain/profile.json b/tests/library-mode/drain/profile.json
+new file mode 100644
+index 00000000..544c14a1
+--- /dev/null
++++ b/tests/library-mode/drain/profile.json
+@@ -0,0 +1,21 @@
++{
++  "profile_format": 1,
++  "name": "conformance-drain",
++  "entry": "lib.ts",
++  "emission": "llvm",
++  "abi": {
++    "prefix": "dr_",
++    "init_symbol": "dr_init",
++    "sink_register_symbol": "dr_set_panic_sink",
++    "collect_symbol": null,
++    "result_reset_symbol": null,
++    "drain_symbol": "dr_drain"
++  },
++  "exports": [
++    { "export": "start", "symbol": "dr_start", "params": ["f64"], "returns": "void" },
++    { "export": "untyped", "symbol": "dr_untyped", "params": ["f64"], "returns": "void" },
++    { "export": "caught", "symbol": "dr_caught", "params": [], "returns": "void" },
++    { "export": "uncaught", "symbol": "dr_uncaught", "params": [], "returns": "void" },
++    { "export": "take", "symbol": "dr_take", "params": [], "returns": "string" }
++  ]
++}
+diff --git a/tests/library-mode/drain/work.mjs b/tests/library-mode/drain/work.mjs
+new file mode 100644
+index 00000000..20d12851
+--- /dev/null
++++ b/tests/library-mode/drain/work.mjs
+@@ -0,0 +1,12 @@
++// Untyped code: a promise stored in a parsed object is a checked-dynamic
++// value, so its then dispatches on the value's runtime kind.
++async function later(n) {
++  await null;
++  return n * 2;
++}
++
++export function chain(n, done) {
++  const box = JSON.parse("{}");
++  box.p = later(n);
++  box.p.then((v) => done(v));
++}

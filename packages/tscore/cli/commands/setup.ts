@@ -6,7 +6,7 @@ import { installedScriptc } from "../build/scriptc.ts";
 import { fail } from "../errors.ts";
 import { which } from "../tools.ts";
 
-/** tscore setup: builds the pinned, patched scriptc into ~/.tscore, once per machine. */
+/** tscore setup: puts the pinned, patched scriptc into ~/.tscore, once per machine, downloaded where it's prebuilt. */
 export function setup() {
   const sh =
     which("sh") ?? fail("tscore setup needs sh: on Windows, run it from Git Bash", "setup");
@@ -15,6 +15,6 @@ export function setup() {
     stdio: "inherit",
     env: { ...process.env, ANDROID_NDK_ROOT: androidNdk() },
   });
-  if (status !== 0) fail("scriptc didn't build; the lines above say why", "setup");
+  if (status !== 0) fail("scriptc isn't set up; the lines above say why", "setup");
   console.log(`scriptc is in ${installedScriptc}`);
 }

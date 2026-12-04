@@ -1,0 +1,189 @@
+Package manifests as Node reads them.
+
+The compiled compiler checks `JSON.parse(text) as PkgJson` against PkgJson, so a manifest with a non-string "main"
+(math-intrinsics and dunder-proto have `"main": false`, under get-intrinsic, qs and side-channel) made the native
+compiler refuse the package as an invalid package configuration, which scriptc under node compiles. resolve.ts, npm.ts
+and cjs-resolve.ts now read manifests through parsePackageJson, which drops a field Node reads as a string when it holds
+something else, as Node ignores it, and reads a manifest that is JSON but not an object as invalid, as Node does.
+Meant to go upstream.
+
+diff --git a/packages/compiler/src/frontend/cjs-resolve.ts b/packages/compiler/src/frontend/cjs-resolve.ts
+index 483ddcd1..ee4ad37e 100644
+--- a/packages/compiler/src/frontend/cjs-resolve.ts
++++ b/packages/compiler/src/frontend/cjs-resolve.ts
+@@ -24,6 +24,7 @@ import {
+   trackedReadFile,
+   trackedRealpath,
+ } from "./input-tracker.js";
++import { parsePackageJson } from "./resolve.js";
+ import type { RuntimeResolveError, RuntimeResolveResult } from "./runtime-resolve.js";
+ 
+ interface PackageConfig {
+@@ -195,16 +196,14 @@ class CjsResolver {
+       this.packages.set(path, null);
+       return null;
+     }
+-    let value: unknown;
++    let data: Record<string, unknown> | null;
+     try {
+-      value = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
++      data = parsePackageJson(text);
+     } catch {
+-      fail("ERR_INVALID_PACKAGE_CONFIG", `Invalid package config ${toNamespacedPath(path)}.`);
++      data = null;
+     }
+-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
++    if (data === null)
+       fail("ERR_INVALID_PACKAGE_CONFIG", `Invalid package config ${toNamespacedPath(path)}.`);
+-    }
+-    const data = value as Record<string, unknown>;
+     // Node's package reader only exposes non-null string/object map fields.
+     for (const field of ["exports", "imports"]) {
+       const entry = data[field];
+diff --git a/packages/compiler/src/frontend/npm.ts b/packages/compiler/src/frontend/npm.ts
+index 414c31f6..5c6d1ed2 100644
+--- a/packages/compiler/src/frontend/npm.ts
++++ b/packages/compiler/src/frontend/npm.ts
+@@ -9,7 +9,7 @@ import {
+   trackedRealpath,
+ } from "./input-tracker.js";
+ import { isUnloadedPackage } from "./package-shims.js";
+-import { resolveExports, resolvePackageImports } from "./resolve.js";
++import { parsePackageJson, resolveExports, resolvePackageImports } from "./resolve.js";
+ 
+ // Node's conditions plus scriptc's own: the package's scriptc branch is
+ // the code scriptc compiles, so the graph must follow the same branch
+@@ -86,7 +86,7 @@ export function probeNodeImportRefusal(
+     const text = host.readFile(join(dir, "package.json"));
+     if (text === null) return null;
+     try {
+-      return JSON.parse(text) as PkgJson;
++      return parsePackageJson(text) as PkgJson | null;
+     } catch {
+       return null;
+     }
+@@ -216,7 +216,7 @@ function commonJsResolveFile(request: string, host: NpmGraphHost): string | null
+   if (manifest !== null) {
+     let main: unknown;
+     try {
+-      main = (JSON.parse(manifest) as PkgJson).main;
++      main = parsePackageJson(manifest)?.main;
+     } catch {
+       main = undefined;
+     }
+@@ -258,7 +258,7 @@ export function probeNodeRequireRefusal(
+     const pkgText = host.readFile(join(dir, "package.json"));
+     if (pkgText !== null) {
+       try {
+-        if ((JSON.parse(pkgText) as PkgJson).name === name) return null;
++        if (parsePackageJson(pkgText)?.name === name) return null;
+       } catch {
+         return null; // unreadable manifest — conservative
+       }
+@@ -298,7 +298,7 @@ export class NodePackageResolver {
+     let cached = this.pkgJsonCache.get(dir);
+     if (cached === undefined) {
+       const text = this.host.readFile(join(dir, "package.json"));
+-      cached = text === null ? null : (JSON.parse(text) as PkgJson);
++      cached = text === null ? null : (parsePackageJson(text) as PkgJson | null);
+       this.pkgJsonCache.set(dir, cached);
+     }
+     return cached;
+diff --git a/packages/compiler/src/frontend/resolve.test.ts b/packages/compiler/src/frontend/resolve.test.ts
+index 8328a29e..239db268 100644
+--- a/packages/compiler/src/frontend/resolve.test.ts
++++ b/packages/compiler/src/frontend/resolve.test.ts
+@@ -7,6 +7,8 @@ import {
+   clearResolveCaches,
+   isNodeModulesPath,
+   isSourcePackagePath,
++  nearestInvalidPackageJsonPath,
++  parsePackageJson,
+   projectDtsRuntimeSibling,
+   resolveBareModule,
+   rememberProjectTypes,
+@@ -349,6 +351,47 @@ test("the scriptc export condition is selected before node, require and default"
+   }
+ });
+ 
++test("a package.json field Node reads as a string is dropped when it holds something else", async () => {
++  // A compiled compiler checks a typed parse against its type, so a
++  // `"main": false` (math-intrinsics, dunder-proto) would refuse the whole
++  // manifest there; Node ignores the field.
++  expect(
++    parsePackageJson('{"name":"m","main":false,"type":1,"exports":{"./abs":"./abs.js"}}'),
++  ).toEqual({
++    name: "m",
++    exports: { "./abs": "./abs.js" },
++  });
++  expect(parsePackageJson("\uFEFF{}")).toEqual({});
++  expect(parsePackageJson("[]")).toBeNull();
++  expect(() => parsePackageJson("{")).toThrow();
++  const dir = await projectTree({
++    "node_modules/subpaths-only/package.json": JSON.stringify({
++      name: "subpaths-only",
++      version: "1.0.0",
++      main: false,
++      exports: { "./abs": "./abs.js", "./package.json": "./package.json" },
++    }),
++    "node_modules/subpaths-only/abs.js": "module.exports = Math.abs;\n",
++    "node_modules/listed/package.json": "[]",
++    "node_modules/listed/index.js": "module.exports = 1;\n",
++  });
++  try {
++    clearResolveCaches();
++    const main = join(dir, "main.ts");
++    const abs = realpathSync(join(dir, "node_modules/subpaths-only/abs.js"));
++    expect(nearestInvalidPackageJsonPath(abs)).toBeNull();
++    // Node refuses a manifest that is JSON but not an object.
++    const listed = realpathSync(join(dir, "node_modules/listed"));
++    expect(nearestInvalidPackageJsonPath(join(listed, "index.js"))).toBe(
++      join(listed, "package.json"),
++    );
++    expect(resolveBareModule(main, "subpaths-only/abs", "js-only")?.typesFile).toBe(abs);
++  } finally {
++    clearResolveCaches();
++    await rm(dir, { recursive: true, force: true });
++  }
++});
++
+ test("the scriptc export condition leads in the typed world, for self-references and package imports", async () => {
+   const dir = await projectTree({
+     // scriptc listed after default in each map: its branch still wins.
+diff --git a/packages/compiler/src/frontend/resolve.ts b/packages/compiler/src/frontend/resolve.ts
+index 92046c27..601362ee 100644
+--- a/packages/compiler/src/frontend/resolve.ts
++++ b/packages/compiler/src/frontend/resolve.ts
+@@ -89,6 +89,23 @@ interface PkgJson {
+   scriptc?: unknown;
+ }
+ 
++/** The fields a package reader here takes as strings. */
++const PACKAGE_STRING_FIELDS = ["name", "version", "type", "types", "typings", "main", "module"];
++
++/** A package.json as Node reads it: null unless the text is a JSON object,
++ * and a field read as a string dropped when it holds something else, as
++ * Node ignores it (math-intrinsics has `"main": false`). A compiled reader
++ * checks the parse against its type, so it would refuse the whole file.
++ * Throws when the text is not JSON. */
++export function parsePackageJson(text: string): Record<string, unknown> | null {
++  const value = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text) as unknown;
++  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
++  const record = value as Record<string, unknown>;
++  for (const field of PACKAGE_STRING_FIELDS)
++    if (field in record && typeof record[field] !== "string") delete record[field];
++  return record;
++}
++
+ const pkgJsonCache = new Map<string, PkgJson | null>();
+ 
+ function pkgJsonOf(dir: string): PkgJson | null {
+@@ -98,7 +115,7 @@ function pkgJsonOf(dir: string): PkgJson | null {
+     let parsed: PkgJson | null = null;
+     if (trackedExists(path)) {
+       try {
+-        parsed = JSON.parse(trackedReadFile(path)!) as PkgJson;
++        parsed = parsePackageJson(trackedReadFile(path)!) as PkgJson | null;
+       } catch {
+         parsed = null;
+       }

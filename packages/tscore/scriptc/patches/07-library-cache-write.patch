@@ -1,0 +1,247 @@
+A library's frontend cache entry is written beside its compile.
+
+The native compiler wrote a library's frontend cache entry before compiling it, and its LLVM IR twice: once for the
+helper and once beside the archive. A forked process, which has the input already, now writes the entry while the
+objects compile, and the helper's IR moves to its place beside the archive, or is written there where outDir is on
+another device. Where the compiler can't fork, as under node, the entry is written first, as before; prepare.test.ts
+fakes the fork to test both. Upstream candidate.
+
+diff --git a/packages/compiler/src/native/compiler.ts b/packages/compiler/src/native/compiler.ts
+index 0b6f0252..c68ab6ee 100644
+--- a/packages/compiler/src/native/compiler.ts
++++ b/packages/compiler/src/native/compiler.ts
+@@ -950,6 +950,7 @@ export class NativeCompiler {
+     const toolchain = this.toolchain;
+     let sourceTexts = new Map<string, string>();
+     let stage: string | null = null;
++    let cacheWritten = (): void => {};
+     try {
+       const loaded = loadLibraryProfile(resolve(options.profilePath));
+       if (!loaded.ok) return { ok: false, diagnostics: loaded.diagnostics, sourceTexts };
+@@ -965,7 +966,7 @@ export class NativeCompiler {
+         options.outPath ?? join(options.outDir, `${stem}${wasm ? ".wasm" : ".lib.a"}`),
+       );
+       const llvmPath = join(options.outDir, `${stem}.lib.ll`);
+-      const prepared = prepareNativeLibrary(
++      const library = prepareNativeLibrary(
+         profile,
+         options,
+         archivePath,
+@@ -974,7 +975,9 @@ export class NativeCompiler {
+         this.cache,
+         timing,
+       );
+-      if (!prepared.ok) return prepared;
++      if (!library.ok) return library;
++      const prepared = library.input;
++      cacheWritten = library.cacheWritten;
+       sourceTexts = new Map(prepared.sources);
+       if (archivePath === profile.entry)
+         throw new Error("output path must differ from the entry source");
+@@ -1048,7 +1051,13 @@ export class NativeCompiler {
+         });
+       }
+       timing("native-archive");
+-      writeTextPartsSync(llvmPath, llvm);
++      // The helper's IR moves out of the stage; a rename fails when outDir
++      // is on another device than the archive's folder, so it is written.
++      try {
++        renameSync(llvmInput, llvmPath);
++      } catch {
++        writeTextPartsSync(llvmPath, llvm);
++      }
+       let irPath: string | undefined;
+       if (options.emitIr) {
+         irPath = join(options.outDir, `${stem}.lib.ir.json`);
+@@ -1109,6 +1118,7 @@ export class NativeCompiler {
+       return failure(error, options.profilePath, sourceTexts);
+     } finally {
+       if (stage !== null) removeStagingDir(stage);
++      cacheWritten();
+       this.cache?.prune();
+       timing("complete");
+     }
+diff --git a/packages/compiler/src/native/prepare.test.ts b/packages/compiler/src/native/prepare.test.ts
+index 591ae232..988ac319 100644
+--- a/packages/compiler/src/native/prepare.test.ts
++++ b/packages/compiler/src/native/prepare.test.ts
+@@ -1,5 +1,6 @@
+ import {
+   cpSync,
++  existsSync,
+   mkdirSync,
+   mkdtempSync,
+   readdirSync,
+@@ -17,13 +18,15 @@ import {
+   WASM32_WASI_TARGET,
+ } from "../backend/targets.js";
+ import { runFrontend, type FrontendFactory } from "../frontend/pipeline.js";
++import { processFork, type ProcessFork } from "../frontend/process-fork.js";
+ import { loadProgram, loadProgramWithServices } from "../frontend/program-node.js";
+ import { FrontendServices } from "../frontend/services.js";
+ import { Ts7Api, ts7Executable } from "../frontend/ts7/rpc-api.js";
+ import { deserializeModule } from "../ir/serialize.js";
++import { loadLibraryProfile } from "../library/library-profile.js";
+ import { libnodePackPackage } from "../node-islands/libnode-pack.js";
+ import { NativeCache, partsDigest } from "./cache.js";
+-import { prepareNativeExecutable } from "./prepare.js";
++import { prepareNativeExecutable, prepareNativeLibrary } from "./prepare.js";
+ import type { NativeToolchain } from "./toolchain.js";
+ 
+ /** A prepared input with its LLVM parts joined: a cache hit reads the text
+@@ -1170,3 +1173,76 @@ test("a comment that names an exported enum in a file that did not runs the fron
+     changed: false,
+   });
+ });
++
++test("a library's cache entry is written by a forked process, which the build waits for", () => {
++  const f = fixture();
++  writeFileSync(
++    join(f.root, "lib.ts"),
++    "export function twice(n: number): number { return n * 2; }\n",
++  );
++  const profilePath = join(f.root, "profile.json");
++  writeFileSync(
++    profilePath,
++    JSON.stringify({
++      profile_format: 1,
++      name: "forked-cache",
++      entry: "lib.ts",
++      emission: "llvm",
++      abi: {
++        prefix: "fc_",
++        init_symbol: "fc_init",
++        sink_register_symbol: "fc_set_panic_sink",
++        collect_symbol: "fc_collect",
++        result_reset_symbol: null,
++      },
++      exports: [{ export: "twice", symbol: "fc_twice", params: ["f64"], returns: "f64" }],
++    }),
++  );
++  const loaded = loadLibraryProfile(profilePath);
++  if (!loaded.ok) throw new Error(JSON.stringify(loaded.diagnostics));
++  const calls: string[] = [];
++  const frontendEntries = join(f.cache.root, "frontend");
++  const entries = () =>
++    existsSync(frontendEntries)
++      ? readdirSync(frontendEntries).filter((name) => /^[0-9a-f]{64}$/.test(name))
++      : [];
++  const prepare = (forked: number) => {
++    processFork.primitives = {
++      fork: () => (calls.push("fork"), forked),
++      exit: (code) => void calls.push(`exit ${code}`),
++      wait: (pid) => (calls.push(`wait ${pid}`), 0),
++      exited: () => -1,
++    } as ProcessFork;
++    rmSync(frontendEntries, { recursive: true, force: true });
++    calls.length = 0;
++    const archive = join(f.root, ".scriptc", "lib.lib.a");
++    const options = { profilePath, outDir: join(f.root, ".scriptc") };
++    return prepareNativeLibrary(
++      loaded.profile,
++      options,
++      archive,
++      fixtureToolchain(),
++      (path, npmStatic, externalTypes) => runFrontend(path, loadProgram, npmStatic, externalTypes),
++      f.cache,
++    );
++  };
++  try {
++    // The parent writes nothing and waits for its child when asked.
++    const parent = prepare(4242);
++    if (!parent.ok) throw new Error(JSON.stringify(parent.diagnostics));
++    expect(entries()).toEqual([]);
++    parent.cacheWritten();
++    expect(calls).toEqual(["fork", "wait 4242"]);
++    // The child writes the entry and exits.
++    expect(prepare(0).ok).toBe(true);
++    expect(entries()).toHaveLength(1);
++    expect(calls).toEqual(["fork", "exit 0"]);
++    // Where the fork fails, the entry is written here.
++    const unforked = prepare(-1);
++    expect(unforked.ok && entries()).toHaveLength(1);
++    if (unforked.ok) unforked.cacheWritten();
++    expect(calls).toEqual(["fork"]);
++  } finally {
++    processFork.primitives = null;
++  }
++});
+diff --git a/packages/compiler/src/native/prepare.ts b/packages/compiler/src/native/prepare.ts
+index a57aa6ba..850c1648 100644
+--- a/packages/compiler/src/native/prepare.ts
++++ b/packages/compiler/src/native/prepare.ts
+@@ -715,6 +715,14 @@ export function prepareNativeExecutable(
+   return input;
+ }
+ 
++/** A library's input, and the wait for its frontend cache entry, which a
++ * forked process may still be writing. */
++export interface PreparedLibrary {
++  ok: true;
++  input: NativeExecutableInput;
++  cacheWritten: () => void;
++}
++
+ /** Library preparation also ends before the native optimizer starts. The
+  * cached form contains emitted artifacts, source frames, and the sidecar. */
+ export function prepareNativeLibrary(
+@@ -725,7 +733,7 @@ export function prepareNativeLibrary(
+   frontend: FrontendFactory,
+   cache: NativeCache | null,
+   timing: CompilationTiming = () => {},
+-): NativeExecutableInput | CompileFailure {
++): PreparedLibrary | CompileFailure {
+   const stem = basename(profile.entry).replace(/\.(ts|mts|cts|js|mjs|cjs)$/, "");
+   const outputPaths = [
+     archivePath,
+@@ -765,7 +773,7 @@ export function prepareNativeLibrary(
+       const cached = readFrontendCache(cache, key, exclusions);
+       if (cached !== null && "input" in cached) {
+         timing("frontend-cache-hit");
+-        return cached.input;
++        return { ok: true, input: cached.input, cacheWritten: () => {} };
+       }
+     } catch {
+       key = null;
+@@ -820,10 +828,39 @@ export function prepareNativeLibrary(
+   timing("link-features");
+   const probes = tracker.snapshot();
+   const unpublished = cache === null || key === null ? null : unpublishable(probes, exclusions);
++  let cacheWritten = (): void => {};
+   if (cache !== null && key !== null && unpublished === null)
+-    publishFrontendCache(cache, key, probes, input);
++    cacheWritten = publishFrontendCacheForked(cache, key, probes, input);
+   timing("frontend-cache-publish", unpublished === null ? undefined : { skipped: unpublished });
+-  return input;
++  return { ok: true, input, cacheWritten };
++}
++
++/** publishFrontendCache in a forked process, which has the input as it is,
++ * while this one compiles it. Returns the wait for that process. Where the
++ * compiler cannot fork, the entry is written here first. A forked write that
++ * fails leaves the entry unwritten, as a crash would, and the input's
++ * llvmDigest stays unset here, which the library lane does not read. */
++function publishFrontendCacheForked(
++  cache: NativeCache,
++  key: string,
++  probes: FrontendInputSnapshot,
++  input: NativeExecutableInput,
++): () => void {
++  const fork = emitForkPrimitives();
++  const pid = fork?.fork() ?? -1;
++  if (fork === undefined || pid < 0) {
++    publishFrontendCache(cache, key, probes, input);
++    return () => {};
++  }
++  if (pid === 0) {
++    try {
++      publishFrontendCache(cache, key, probes, input);
++    } catch {
++      // The entry stays unwritten.
++    }
++    fork.exit(0);
++  }
++  return () => void fork.wait(pid);
+ }
+ 
+ /** Worker processes that emit function bodies at a time: up to eight, one

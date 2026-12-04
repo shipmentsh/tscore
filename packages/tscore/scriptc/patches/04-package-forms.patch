@@ -1,0 +1,1111 @@
+Package forms: globals, conditions, node types, UMD and JSDoc functions.
+
+Reads three keys of the entry package.json's scriptc object, which tscore's stage writes: globals maps a global's name
+to the module that supplies it, so npm JavaScript that uses fetch, timers, crypto, performance, process or setImmediate
+imports them (an import appended to a file the compiler takes as an ES module by its extension, its package's type or
+its own syntax, a require at the top of any other); conditions: ["browser"] takes a package's browser build from its
+exports or its browser field, typed by another branch where its own types are a global script (no top-level import or
+export statement), and skips a "node" branch where a package has no browser one and the rest still answers Node's
+runtime conditions; and nodeTypes: false types the program with the bundled Node declarations instead of the
+@types/node a folder above has, whose 70 files every build would load. It also serves a UMD file's factory body as the
+module itself, and the Function type in JSDoc comments as a function type. Files are served in these forms as scriptc
+reads them (frontend/globals.ts, through input-tracker); nothing is copied. Every load configures them first, so
+nothing of another project's configuration serves it, and a changed configuration drops the resolver's package.json
+cache. A cached form records again the reads it was made from under whichever tracker reads it, and what it took from
+JSDoc, which is trivia, as a text fact; cached forms are dropped when no load of the configuration runs. tscore's own.
+
+diff --git a/packages/compiler/src/frontend/globals.test.ts b/packages/compiler/src/frontend/globals.test.ts
+new file mode 100644
+index 00000000..d64baf05
+--- /dev/null
++++ b/packages/compiler/src/frontend/globals.test.ts
+@@ -0,0 +1,274 @@
++import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { dirname, join } from "node:path";
++import { afterAll, afterEach, expect, test } from "vitest";
++import { configureGlobals, readsNodeTypes } from "./globals.js";
++import { observeFrontendInputs, trackedReadFile, trackedReadSource } from "./input-tracker.js";
++import { checkPreflightTs7 } from "./program-node.js";
++import { closeSourceParser, parseSourceFile } from "./ts7/source-parser-node.js";
++
++const root = mkdtempSync(join(tmpdir(), "scriptc-globals-"));
++let release = (): void => {};
++
++afterEach(() => {
++  release();
++  release = configureGlobals(join(root, "none.ts"), undefined);
++});
++
++afterAll(() => {
++  closeSourceParser();
++  rmSync(root, { recursive: true, force: true });
++});
++
++/** A project whose package.json has `scriptc` and `files` under its folder,
++ * configured as a load of it would be; returns the folder. */
++function project(scriptc: object, files: Record<string, string> = {}): string {
++  const dir = mkdtempSync(join(root, "project-"));
++  writeFileSync(join(dir, "package.json"), JSON.stringify({ scriptc }));
++  for (const [name, text] of Object.entries(files)) {
++    mkdirSync(dirname(join(dir, name)), { recursive: true });
++    writeFileSync(join(dir, name), text);
++  }
++  release();
++  release = configureGlobals(join(dir, "main.ts"), parseSourceFile);
++  return dir;
++}
++
++/** The manifest of package `pkg` as a load with `conditions` reads it. */
++function served(conditions: string[], manifest: object, files: Record<string, string> = {}) {
++  const pkg = Object.fromEntries(
++    Object.entries(files).map(([name, text]) => [`node_modules/pkg/${name}`, text]),
++  );
++  const dir = project(
++    { conditions },
++    { ...pkg, "node_modules/pkg/package.json": JSON.stringify(manifest) },
++  );
++  return JSON.parse(trackedReadFile(join(dir, "node_modules/pkg/package.json"))!) as unknown;
++}
++
++test("with browser builds asked for, a condition object drops its node branch", () => {
++  const exports = {
++    ".": {
++      node: { import: "./node.mjs", require: "./node.cjs" },
++      import: { types: "./browser.d.ts", default: "./browser.js" },
++      require: "./browser.cjs",
++    },
++  };
++  expect(served(["browser"], { name: "pkg", exports })).toEqual({
++    name: "pkg",
++    exports: { ".": { import: exports["."].import, require: "./browser.cjs" } },
++  });
++  // A browser branch leads instead, and node stays behind it.
++  const both = { ".": { node: "./node.js", browser: "./browser.js", default: "./index.js" } };
++  expect((served(["browser"], { exports: both }) as { exports: object }).exports).toEqual({
++    ".": { scriptc: "./browser.js", ...both["."] },
++  });
++  // Node's is the only build that Node's conditions match: it stays.
++  for (const only of [
++    { ".": { types: "./index.d.ts", node: "./node.js" } },
++    { ".": { node: "./node.js", "react-native": "./native.js" } },
++    { ".": { node: "./node.js", require: "./browser.cjs" } },
++  ])
++    expect(served(["browser"], { exports: only })).toEqual({ exports: only });
++  // Without browser, node branches are scriptc's to take.
++  expect(served(["worker"], { exports })).toEqual({ exports });
++});
++
++test("a browser build whose types are a global script takes another branch's types", () => {
++  const exports = {
++    ".": {
++      import: { types: "./index.d.mts", default: "./index.mjs" },
++      browser: { types: "./global.d.ts", default: "./global.js" },
++    },
++  };
++  const borrowed = {
++    exports: {
++      ".": { scriptc: { types: "./index.d.mts", default: "./global.js" }, ...exports["."] },
++    },
++  };
++  const module = "declare class Big {}\nexport default Big;\n";
++  expect(
++    served(
++      ["browser"],
++      { exports },
++      { "index.d.mts": module, "global.d.ts": "declare class Big {}\n" },
++    ),
++  ).toEqual(borrowed);
++  // Exports inside a namespace or an ambient module, and import types, are a global script's.
++  const global = [
++    "declare var BigNumber: BigNumber.Constructor;",
++    "declare namespace BigNumber {",
++    "  export interface Config {}",
++    "  export type Constructor = typeof import('./index.mjs');",
++    "}",
++    'declare module "bignumber.js" {',
++    "  export = BigNumber;",
++    "}",
++    "",
++  ].join("\n");
++  expect(
++    served(["browser"], { exports }, { "index.d.mts": module, "global.d.ts": global }),
++  ).toEqual(borrowed);
++  // Module types of its own: the branch stays as it is.
++  for (const own of ["export declare class Big {}\n", 'import "./x";\ndeclare class Big {}\n'])
++    expect(served(["browser"], { exports }, { "index.d.mts": module, "global.d.ts": own })).toEqual(
++      {
++        exports: { ".": { scriptc: exports["."].browser, ...exports["."] } },
++      },
++    );
++});
++
++test("JavaScript that uses a global imports it from the module the project names", () => {
++  const dir = project(
++    { globals: { fetch: "my-web", setTimeout: "./src/timers.ts", $: "jq" } },
++    {
++      "node_modules/a/package.json": "{}",
++      "node_modules/a/cjs.js": '"use strict";\nconst get = () => fetch("/");\n',
++      "node_modules/a/esm.js": 'export const get = () => fetch("/");\n',
++      "node_modules/a/qualified.js": "module.exports = globalThis.fetch;\n",
++      "node_modules/a/own.js": "function fetch() {}\nfetch();\n",
++      "node_modules/a/timers.mjs": "setTimeout(() => $('a'), 1);\n",
++      "node_modules/a/property.js": "module.exports = { fetch: 1, $: 2 };\n",
++    },
++  );
++  const read = (name: string) => trackedReadFile(join(dir, "node_modules/a", name));
++  expect(read("cjs.js")).toBe(
++    '"use strict";\nvar { fetch } = require("my-web"); const get = () => fetch("/");\n',
++  );
++  // ES syntax in a package without "type" is an ES module, as Node takes it.
++  expect(read("esm.js")).toBe(
++    'export const get = () => fetch("/");\n\n;import { fetch } from "my-web";\n',
++  );
++  expect(read("qualified.js")).toBe(
++    'var { fetch: scriptc$fetch } = require("my-web"); module.exports = scriptc$fetch;\n',
++  );
++  expect(read("timers.mjs")).toBe(
++    "setTimeout(() => $('a'), 1);\n\n;" +
++      'import { setTimeout } from "../../src/timers.ts"; import { $ } from "jq";\n',
++  );
++  for (const name of ["own.js", "property.js"])
++    expect(read(name)).toBe(
++      name === "own.js"
++        ? "function fetch() {}\nfetch();\n"
++        : "module.exports = { fetch: 1, $: 2 };\n",
++    );
++});
++
++test("a UMD bundle is the CommonJS module its CommonJS branch makes", () => {
++  const umd = [
++    "(function (root, factory) {",
++    '  if (typeof define === "function" && define.amd) define([], factory);',
++    '  else if (typeof module === "object" && module.exports) module.exports = factory();',
++    "  else root.Lib = factory();",
++    "})(this, function () {",
++    '  "use strict";',
++    "  var lib = { version: 1 };",
++    "  return lib;",
++    "});",
++    "",
++  ].join("\n");
++  // The same shape without AMD's define is not a UMD wrapper.
++  const plain = umd.replace(/ {2}if \(typeof define.*\n {2}else /, "  ");
++  const dir = project({ conditions: ["browser"] }, { "lib/umd.js": umd, "lib/plain.js": plain });
++  const form = trackedReadFile(join(dir, "lib/umd.js"))!;
++  expect(form).not.toContain("define");
++  expect(form).toContain("var lib = { version: 1 };");
++  expect(form).toContain("module.exports = lib;");
++  expect(trackedReadFile(join(dir, "lib/plain.js"))).toBe(plain);
++});
++
++test("JSDoc's Function type reads as a callable type, and nothing else does", () => {
++  const text = [
++    "/**",
++    " * @param {Function} a",
++    " * @param {Array<?Function>} b",
++    " * @returns {Function|null}",
++    " */",
++    "function f(a, b) {",
++    '  const s = "@param {Function} x";',
++    "  const t = `@param {Function} ${s}`;",
++    "  // @param {Function} y",
++    "  return new Function();",
++    "}",
++    "/** @type {Function} */",
++    "var g;",
++    "",
++  ].join("\n");
++  const dir = project({ conditions: ["browser"] }, { "f.js": text });
++  const callable = "((...args: any[]) => any)";
++  expect(trackedReadFile(join(dir, "f.js"))).toBe(
++    text
++      .replace("{Function} a", `{${callable}} a`)
++      .replace("<?Function>", `<?${callable}>`)
++      .replace("{Function|null}", `{${callable}|null}`)
++      .replace("@type {Function}", `@type {${callable}}`),
++  );
++});
++
++test("nodeTypes false types the program without an installed @types/node", () => {
++  project({ nodeTypes: false });
++  expect(readsNodeTypes()).toBe(false);
++  project({ conditions: ["browser"], nodeTypes: false });
++  expect(readsNodeTypes()).toBe(false);
++  project({ conditions: ["browser"] });
++  expect(readsNodeTypes()).toBe(true);
++});
++
++test("a load serves nothing in another load's configuration", () => {
++  const manifest = JSON.stringify({ exports: { ".": { node: "./n.js", import: "./i.js" } } });
++  const browser = project(
++    { conditions: ["browser"] },
++    { "node_modules/pkg/package.json": manifest },
++  );
++  expect(trackedReadFile(join(browser, "node_modules/pkg/package.json"))).not.toBe(manifest);
++  // The next project's own manifest has what the first one's forms change.
++  const dir = mkdtempSync(join(root, "plain-"));
++  const own = JSON.stringify({ exports: { ".": { node: "./n.js", import: "./i.js" } } });
++  writeFileSync(join(dir, "package.json"), own);
++  writeFileSync(join(dir, "main.ts"), "export {};\n");
++  checkPreflightTs7(join(dir, "main.ts"));
++  expect(trackedReadFile(join(dir, "package.json"))).toBe(own);
++  expect(trackedReadFile(join(browser, "node_modules/pkg/package.json"))).toBe(manifest);
++});
++
++test("a cached form records the reads it was made from under every tracker", () => {
++  const exports = {
++    ".": {
++      import: { types: "./index.d.mts", default: "./index.mjs" },
++      browser: { types: "./global.d.ts", default: "./global.js" },
++    },
++  };
++  const dir = project(
++    { conditions: ["browser"] },
++    {
++      "node_modules/pkg/package.json": JSON.stringify({ exports }),
++      "node_modules/pkg/index.d.mts": "export {};\n",
++      "node_modules/pkg/global.d.ts": "declare class Big {}\n",
++      "a.js": "module.exports = 1;\n",
++    },
++  );
++  const manifest = join(dir, "node_modules/pkg/package.json");
++  const declarations = join(dir, "node_modules/pkg/global.d.ts");
++  const read = () =>
++    observeFrontendInputs(() => {
++      trackedReadSource(join(dir, "a.js"));
++      return JSON.parse(trackedReadFile(manifest)!) as { exports: { ".": { scriptc: object } } };
++    });
++  const probes = (inputs: ReturnType<typeof read>["inputs"]) =>
++    inputs.probes.map((probe) => `${probe.op} ${probe.path.slice(dir.length)}`);
++  const first = read();
++  const second = read();
++  expect(first.result.exports["."].scriptc).toEqual({
++    types: "./index.d.mts",
++    default: "./global.js",
++  });
++  expect(probes(second.inputs)).toEqual(probes(first.inputs));
++  expect(probes(second.inputs)).toContain("file /node_modules/pkg/global.d.ts");
++  // The JavaScript file's form depended on what no JSDoc comment says.
++  expect(second.inputs.probes).toContainEqual(
++    expect.objectContaining({ op: "text", path: join(dir, "a.js"), reads: expect.anything() }),
++  );
++  // A changed input makes the form again.
++  writeFileSync(declarations, "export declare class Big {}\n");
++  expect(read().result.exports["."].scriptc).toEqual(exports["."].browser);
++});
+diff --git a/packages/compiler/src/frontend/globals.ts b/packages/compiler/src/frontend/globals.ts
+new file mode 100644
+index 00000000..a342c4d8
+--- /dev/null
++++ b/packages/compiler/src/frontend/globals.ts
+@@ -0,0 +1,622 @@
++/* Globals a project supplies from its own modules, the export conditions
++ * it takes in packages, and whether it is typed with @types/node, from the
++ * `scriptc` key of the entry's package.json:
++ *
++ *   "scriptc": {
++ *     "globals": { "fetch": "my-web", "setTimeout": "./src/timers.ts" },
++ *     "conditions": ["browser"],
++ *     "nodeTypes": false
++ *   }
++ *
++ * JavaScript that uses a named global without declaring it at its top
++ * level imports it from its module: an import appended to an ES module, a
++ * require on the line of a CommonJS module's first statement, and
++ * `globalThis.name` read as that import. A relative module is relative to
++ * the package.json. A condition object in a manifest that has none of
++ * scriptc's own takes the first named condition it has as scriptc's (with
++ * "browser" named, one with none drops its "node" branch when the rest
++ * still answers Node's runtime conditions), and a package without
++ * "exports" takes its "browser" field's build. A UMD bundle compiles as
++ * the CommonJS module its CommonJS branch makes, and the `Function` type
++ * in JSDoc reads as a callable type. These are the forms the input tracker
++ * serves for those files (setServedForm), so every pass reads them alike;
++ * without either key nothing here runs.
++ * With "nodeTypes" false, the bundled Node declarations stand in for the
++ * @types/node a folder above may have installed. */
++
++import { dirname, relative, resolve } from "node:path";
++import { readProjectConfig } from "../project-config.js";
++import {
++  setServedForm,
++  trackedReadFile,
++  trackedTextMatches,
++  trackedWholeText,
++} from "./input-tracker.js";
++import { isCjsJsFile } from "./program.js";
++import {
++  clearResolveCaches,
++  nearestPackageType,
++  resolveExports,
++  RUNTIME_IMPORT_CONDITIONS,
++} from "./resolve.js";
++import { SCRIPTC_CONDITION } from "./scriptc-condition.js";
++import { tokenStartOfNode } from "./ts7/node-functions.js";
++import * as ts from "./ts7/syntax.js";
++
++export type GlobalsParse = (path: string, text: string, kind: "js" | "ts") => ts.SourceFile;
++
++interface Globals {
++  /** Each global's module, as the import names it. */
++  modules: Map<string, string>;
++  conditions: string[];
++  /** Matches every text that can name one of the globals (a necessary condition only). */
++  mention: RegExp;
++}
++
++/** A file's form, with the answers it was made from besides the file's own
++ * text: each one asks its question again (which records its tracked reads
++ * under the tracker running now) and says whether the answer is the same. */
++interface Form {
++  text: string;
++  form: string | undefined;
++  inputs: (() => boolean)[];
++}
++
++let globals: Globals | null = null;
++let nodeTypes = true;
++/** The configuration the served forms follow ("" for none). */
++let configured = "";
++/** The parsers of the loads running with this configuration, the latest last. */
++const loads: { parse: GlobalsParse }[] = [];
++let latestParse: GlobalsParse | undefined;
++const forms = new Map<string, Form>();
++/** Where the form being made collects its inputs. */
++let collecting: (() => boolean)[] | undefined;
++
++/** Reads the project's globals and conditions for one program load, and
++ * returns what ends the load. Nothing of another load's configuration
++ * stays in place: not its served forms (this load reads its own manifest
++ * as written), and not the resolver's package.json files as they were
++ * served to it. Cached forms are dropped when no load of the configuration
++ * runs; the forms themselves are served until the next load configures. */
++export function configureGlobals(entryPath: string, parse: GlobalsParse | undefined): () => void {
++  setServedForm(undefined);
++  globals = null;
++  const config = readGlobals(entryPath);
++  nodeTypes = config.nodeTypes;
++  const active = config.modules.size > 0 || config.conditions.length > 0;
++  const key = active
++    ? JSON.stringify([config.manifest, [...config.modules], config.conditions])
++    : "";
++  if (key !== configured) {
++    configured = key;
++    forms.clear();
++    loads.length = 0;
++    // The resolver keeps each package.json as it was served when it read it.
++    clearResolveCaches();
++  }
++  if (!active) return () => {};
++  if (parse === undefined)
++    throw new Error(`${config.manifest}: scriptc globals and conditions need a source parser`);
++  const { modules, conditions } = config;
++  const names = [...modules.keys()].map((name) => name.replace(/[$]/g, "\\$&"));
++  // A necessary condition for naming a global: the name between characters
++  // no identifier continues with, or a Unicode escape that may spell it.
++  const mention = new RegExp(`(?<![\\w$])(?:${names.join("|") || "(?!)"})(?![\\w$])|\\\\u`);
++  globals = { modules, conditions, mention };
++  const load = { parse };
++  loads.push(load);
++  latestParse = parse;
++  setServedForm(servedForm);
++  return () => {
++    const at = loads.indexOf(load);
++    if (at < 0) return;
++    loads.splice(at, 1);
++    if (loads.length === 0) forms.clear();
++  };
++}
++
++/** The entry manifest's `scriptc` globals (each module resolved from the
++ * manifest's folder when it is a path), conditions and nodeTypes. */
++function readGlobals(entryPath: string): {
++  manifest: string;
++  modules: Map<string, string>;
++  conditions: string[];
++  nodeTypes: boolean;
++} {
++  const { manifest, manifestText } = readProjectConfig(entryPath);
++  const modules = new Map<string, string>();
++  const none = { manifest: manifest ?? "", modules, conditions: [], nodeTypes: true };
++  // A necessary condition for any of the keys: its name, or an escape that may spell it.
++  if (
++    manifest === null ||
++    manifestText == null ||
++    !["globals", "conditions", "nodeTypes", "\\u"].some((key) => manifestText.includes(key))
++  )
++    return none;
++  let config: { globals?: unknown; conditions?: unknown; nodeTypes?: unknown } | undefined;
++  try {
++    config = (JSON.parse(manifestText) as { scriptc?: typeof config }).scriptc;
++  } catch {
++    return none;
++  }
++  if (config?.globals !== null && typeof config?.globals === "object") {
++    for (const [name, module] of Object.entries(config.globals as Record<string, unknown>)) {
++      if (typeof module !== "string" || !/^[A-Za-z_$][\w$]*$/.test(name)) continue;
++      modules.set(
++        name,
++        module.startsWith(".") ? resolve(dirname(manifest), module).split("\\").join("/") : module,
++      );
++    }
++  }
++  const conditions = Array.isArray(config?.conditions)
++    ? config.conditions.filter((c): c is string => typeof c === "string")
++    : [];
++  return { manifest, modules, conditions, nodeTypes: config?.nodeTypes !== false };
++}
++
++/** Whether the load may be typed with an installed @types/node. */
++export function readsNodeTypes(): boolean {
++  return nodeTypes;
++}
++
++/** The parser of the latest load running, or of the latest load. */
++function parseSource(path: string, text: string, kind: "js" | "ts"): ts.SourceFile {
++  return (loads[loads.length - 1]?.parse ?? latestParse!)(path, text, kind);
++}
++
++/** `read`'s answer, which the form being made depends on: a cached form is
++ * served again only while `read` gives the same answer. */
++function input<T>(read: () => T): T {
++  const value = read();
++  collecting?.push(() => read() === value);
++  return value;
++}
++
++/** Records with `note`, again whenever a cached form is served, what the
++ * form being made took from the file's own text. */
++function noted(note: () => void): void {
++  note();
++  collecting?.push(() => (note(), true));
++}
++
++function servedForm(path: string, text: string): string | undefined {
++  const known = forms.get(path);
++  if (known !== undefined && known.text === text && known.inputs.every((same) => same()))
++    return known.form;
++  const outer = collecting;
++  const inputs: (() => boolean)[] = [];
++  collecting = inputs;
++  let form: string | undefined;
++  try {
++    form = formOf(path, text);
++  } finally {
++    collecting = outer;
++  }
++  forms.set(path, { text, form, inputs });
++  return form;
++}
++
++function formOf(path: string, text: string): string | undefined {
++  const file = path.split("\\").join("/");
++  if (file.endsWith("/package.json"))
++    return manifestForm(file.slice(0, -"/package.json".length), text);
++  if (!/\.[cm]?js$/.test(file)) return undefined;
++  const unwrapped = umdForm(file, text);
++  // JSDoc is trivia, which an edit that keeps every token can change, so
++  // what decided about it is recorded: that no JSDoc comment can name
++  // Function, or else the whole text. A UMD form records the whole text.
++  if (unwrapped === undefined && !JSDOC_FUNCTION.test(text)) {
++    noted(() => trackedTextMatches(path, text, JSDOC_FUNCTION, false));
++    return scriptForm(file, text);
++  }
++  noted(() => trackedWholeText(path));
++  const typed = functionTypedForm(file, unwrapped ?? text) ?? unwrapped;
++  return scriptForm(file, typed ?? text) ?? typed;
++}
++
++function manifestForm(folder: string, text: string): string | undefined {
++  const { conditions } = globals!;
++  const browser = conditions.includes("browser");
++  // A necessary condition for any key the form changes: its name, or an escape that may spell it.
++  if (
++    conditions.length === 0 ||
++    !(
++      conditions.some((c) => text.includes(`"${c}"`)) ||
++      (browser && text.includes('"node"')) ||
++      text.includes("\\u")
++    )
++  )
++    return undefined;
++  let doc: Record<string, unknown>;
++  try {
++    doc = JSON.parse(text) as Record<string, unknown>;
++  } catch {
++    return undefined;
++  }
++  let changed = false;
++  const take = (value: unknown): unknown => {
++    if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
++    const entries = Object.entries(value).map(([key, child]) => [key, take(child)] as const);
++    const record = Object.fromEntries(entries);
++    if (
++      entries.some(([key]) => key.startsWith(".") || key.startsWith("#")) ||
++      SCRIPTC_CONDITION in record
++    )
++      return record;
++    const condition = conditions.find((c) => c in record);
++    if (condition === undefined) {
++      // A browser build is never Node's: its branch gives way to the next,
++      // where one answers every resolution "node" answered (only Node's
++      // runtime conditions match it).
++      if (!browser || !("node" in record)) return record;
++      const rest = { ...record };
++      delete rest.node;
++      if (resolveExports(rest, ".", RUNTIME_IMPORT_CONDITIONS) === null) return record;
++      changed = true;
++      return rest;
++    }
++    changed = true;
++    return { [SCRIPTC_CONDITION]: moduleTyped(folder, record, condition), ...record };
++  };
++  for (const field of ["exports", "imports"])
++    if (doc[field] !== undefined) doc[field] = take(doc[field]);
++  // A package without "exports" may name its browser build in the
++  // top-level "browser" field: a path in place of "main", or a map whose
++  // entries for "main" and "module" replace them.
++  const field = doc.browser;
++  if (browser && doc.exports === undefined && field != null) {
++    if (typeof field === "string") {
++      doc.main = field;
++      delete doc.module;
++      changed = true;
++    } else if (typeof field === "object") {
++      const map = field as Record<string, unknown>;
++      for (const field of ["main", "module"]) {
++        const target = doc[field];
++        if (typeof target !== "string") continue;
++        const bare = target.replace(/^\.\//, "");
++        const replacement = [bare, `./${bare}`, `${bare}.js`, `./${bare}.js`]
++          .map((key) => map[key])
++          .find((value) => typeof value === "string");
++        if (replacement === undefined) continue;
++        doc[field] = replacement;
++        changed = true;
++      }
++    }
++  }
++  return changed ? JSON.stringify(doc) : undefined;
++}
++
++/** The branch `condition` picks in a condition object, typed as a module:
++ * a browser build whose own declarations are a global script (bignumber.js
++ * names `window.BigNumber`'s) keeps its file and takes the types of the
++ * first other branch whose declarations are a module, as an import of the
++ * package is typed without the condition. */
++function moduleTyped(folder: string, record: Record<string, unknown>, condition: string): unknown {
++  const typesOf = (value: unknown): string | undefined => {
++    if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
++    const types = (value as Record<string, unknown>).types;
++    return typeof types === "string" ? types : undefined;
++  };
++  const chosen = record[condition];
++  const own = typesOf(chosen);
++  if (own === undefined || declaresModule(folder, own)) return chosen;
++  for (const [key, value] of Object.entries(record)) {
++    const types = key === condition || key === "node" ? undefined : typesOf(value);
++    if (types !== undefined && declaresModule(folder, types))
++      return { ...(chosen as Record<string, unknown>), types };
++  }
++  return chosen;
++}
++
++/** Whether a declaration file of the package is a module: a top-level
++ * statement TypeScript takes as one (an import or export of the file's
++ * own, not one inside a namespace or an ambient module). */
++function declaresModule(folder: string, path: string): boolean {
++  const file = `${folder}/${path.replace(/^\.\//, "")}`;
++  const text = input(() => trackedReadFile(file));
++  if (text === null) return true;
++  // A necessary condition: the keyword, which an escape cannot spell.
++  if (!/\b(?:import|export)\b/.test(text)) return false;
++  return parseSource(file, text, "ts").statements.nodes.some(
++    (statement) =>
++      ts.isImportDeclaration(statement) ||
++      ts.isExportDeclaration(statement) ||
++      ts.isExportAssignment(statement) ||
++      (ts.isImportEqualsDeclaration(statement) &&
++        ts.isExternalModuleReference(statement.moduleReference)) ||
++      (ts.canHaveModifiers(statement) &&
++        ts.getModifiers(statement)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) === true),
++  );
++}
++
++/** Matches every text with a JSDoc comment that can name Function (a necessary condition only). */
++const JSDOC_FUNCTION = /\/\*\*(?:[^*]|\*(?!\/))*?\bFunction\b/;
++
++/** JSDoc's `Function` type, which has no lowering, as the callable type it
++ * means, so the declarations scriptc reads from JSDoc compile. Only a JSDoc
++ * comment's types change, never code, strings or other comments. */
++function functionTypedForm(file: string, text: string): string | undefined {
++  if (!JSDOC_FUNCTION.test(text)) return undefined;
++  const starts = new Set<number>();
++  const visit = (node: ts.Node): void => {
++    for (const doc of node.jsDoc ?? []) visit(doc);
++    if (
++      ts.isTypeReferenceNode(node) &&
++      (node.flags & ts.NodeFlags.JSDoc) !== 0 &&
++      node.typeArguments === undefined &&
++      ts.isIdentifier(node.typeName) &&
++      node.typeName.text === "Function" &&
++      text.slice(node.end - "Function".length, node.end) === "Function"
++    )
++      starts.add(node.end - "Function".length);
++    ts.forEachChild(node, visit);
++  };
++  visit(parseSource(file, text, "js"));
++  if (starts.size === 0) return undefined;
++  let form = text;
++  for (const start of [...starts].sort((a, b) => b - a))
++    form = `${form.slice(0, start)}((...args: any[]) => any)${form.slice(start + "Function".length)}`;
++  return form;
++}
++
++/** A UMD bundle as the CommonJS module its own CommonJS branch makes it:
++ * `module.exports = factory(deps)`, or `factory(exports, deps)`, in place of
++ * the wrapper that decides which branch to take when it runs. */
++function umdForm(file: string, text: string): string | undefined {
++  // A necessary condition for the identifiers the wrapper names: each
++  // word, or an escape that may spell it.
++  if (!["define", "exports"].every((word) => text.includes(word) || text.includes("\\u")))
++    return undefined;
++  const source = parseSource(file, text, "js");
++  const statements = source.statements.nodes.filter(
++    (statement) =>
++      !(ts.isExpressionStatement(statement) && ts.isStringLiteral(statement.expression)),
++  );
++  const statement = statements[0];
++  if (statements.length !== 1 || statement === undefined || !ts.isExpressionStatement(statement))
++    return undefined;
++  let call: ts.Expression = statement.expression;
++  while (ts.isPrefixUnaryExpression(call) || ts.isParenthesizedExpression(call))
++    call = ts.isPrefixUnaryExpression(call) ? call.operand : call.expression;
++  if (!ts.isCallExpression(call)) return undefined;
++  let wrapper: ts.Expression = call.expression;
++  while (ts.isParenthesizedExpression(wrapper)) wrapper = wrapper.expression;
++  if (!ts.isFunctionExpression(wrapper) || wrapper.body === undefined) return undefined;
++  // The wrapper decides between AMD's define and CommonJS.
++  let amd = false;
++  const define = (node: ts.Node): void => {
++    if (ts.isIdentifier(node) && node.text === "define") amd = true;
++    else if (!amd) ts.forEachChild(node, define);
++  };
++  define(wrapper.body);
++  if (!amd) return undefined;
++  const params = wrapper.parameters.nodes.map((param) =>
++    ts.isIdentifier(param.name) ? param.name.text : "",
++  );
++  const index = call.arguments.nodes.findIndex((arg) => {
++    let inner: ts.Expression = arg;
++    while (ts.isParenthesizedExpression(inner)) inner = inner.expression;
++    return ts.isFunctionExpression(inner) || ts.isArrowFunction(inner);
++  });
++  const factory = params[index];
++  if (index < 0 || !factory) return undefined;
++  let branch: ts.CallExpression | undefined;
++  const visit = (node: ts.Node): void => {
++    if (branch !== undefined) return;
++    if (
++      ts.isCallExpression(node) &&
++      ts.isIdentifier(node.expression) &&
++      node.expression.text === factory &&
++      (isModuleExportsAssignment(node.parent) ||
++        node.arguments.nodes.some((arg) => ts.isIdentifier(arg) && arg.text === "exports"))
++    ) {
++      branch = node;
++      return;
++    }
++    ts.forEachChild(node, visit);
++  };
++  visit(wrapper.body);
++  const found = branch as ts.CallExpression | undefined;
++  if (found === undefined) return undefined;
++  const others = new Set(params.filter((name) => name !== factory));
++  let usesWrapper = false;
++  const scan = (node: ts.Node): void => {
++    if (ts.isIdentifier(node) && others.has(node.text)) usesWrapper = true;
++    ts.forEachChild(node, scan);
++  };
++  found.arguments.nodes.forEach(scan);
++  if (usesWrapper) return undefined;
++  const textOf = (node: ts.Node) => text.slice(tokenStartOfNode(node), node.end);
++  const args = found.arguments.nodes.map(textOf);
++  const exported = isModuleExportsAssignment(found.parent);
++  let made: ts.Expression = call.arguments.nodes[index]!;
++  while (ts.isParenthesizedExpression(made)) made = made.expression;
++  const inlined = ts.isFunctionExpression(made)
++    ? inlineForm(made, args, exported, text)
++    : undefined;
++  const replacement =
++    inlined ??
++    (exported
++      ? `module.exports = (${textOf(made)})(${args.join(", ")});`
++      : `(${textOf(made)})(${args.join(", ")});`);
++  return `${text.slice(0, tokenStartOfNode(statement))}${replacement}${text.slice(statement.end)}`;
++}
++
++/** A factory's body at the top level of its module, its parameters bound to
++ * the arguments the CommonJS branch passes and its final `return x` as
++ * `module.exports = x`, so what the module exports is known when it
++ * compiles; undefined when the body returns anywhere else. */
++function inlineForm(
++  factory: ts.FunctionExpression,
++  args: string[],
++  exported: boolean,
++  text: string,
++): string | undefined {
++  const body = factory.body;
++  if (body === undefined) return undefined;
++  const statements = body.statements.nodes;
++  let returns = 0;
++  const count = (node: ts.Node): void => {
++    if (ts.isFunctionLike(node) || ts.isClassDeclaration(node) || ts.isClassExpression(node))
++      return;
++    if (ts.isReturnStatement(node)) returns++;
++    ts.forEachChild(node, count);
++  };
++  statements.forEach(count);
++  const last = statements[statements.length - 1];
++  const finalReturn = last !== undefined && ts.isReturnStatement(last) ? last : undefined;
++  if (returns !== (finalReturn === undefined ? 0 : 1) || (exported && finalReturn === undefined))
++    return undefined;
++  const params = factory.parameters.nodes;
++  if (params.some((param) => !ts.isIdentifier(param.name))) return undefined;
++  const first = statements[0];
++  const directive =
++    first !== undefined && ts.isExpressionStatement(first) && ts.isStringLiteral(first.expression)
++      ? first
++      : undefined;
++  const bindings = params
++    .map((param, i) => `var ${(param.name as ts.Identifier).text} = ${args[i] ?? "undefined"};`)
++    .join(" ");
++  const from = directive === undefined ? body.statements.pos : directive.end;
++  const to = finalReturn === undefined ? body.statements.end : tokenStartOfNode(finalReturn);
++  const returned = finalReturn?.expression;
++  const returnedText =
++    returned === undefined ? "" : text.slice(tokenStartOfNode(returned), returned.end);
++  const value =
++    returned === undefined
++      ? ""
++      : ts.isBinaryExpression(returned) && returned.operatorToken.kind === ts.SyntaxKind.CommaToken
++        ? `module.exports = (${returnedText});`
++        : `module.exports = ${returnedText};`;
++  return `${directive === undefined ? "" : `${text.slice(tokenStartOfNode(directive), directive.end)} `}${bindings}${text.slice(from, to)}${exported ? value : ""}`;
++}
++
++function isModuleExportsAssignment(node: ts.Node | undefined): boolean {
++  return (
++    node !== undefined &&
++    ts.isBinaryExpression(node) &&
++    node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
++    ts.isPropertyAccessExpression(node.left) &&
++    ts.isIdentifier(node.left.expression) &&
++    node.left.expression.text === "module" &&
++    node.left.name.text === "exports"
++  );
++}
++
++function scriptForm(file: string, text: string): string | undefined {
++  const { modules, mention } = globals!;
++  if (!mention.test(text) || [...modules.values()].includes(file)) return undefined;
++  const source = parseSource(file, text, "js");
++  const declared = topLevelNames(source);
++  const used = new Set<string>();
++  const qualified: ts.PropertyAccessExpression[] = [];
++  const visit = (node: ts.Node): void => {
++    if (
++      ts.isPropertyAccessExpression(node) &&
++      ts.isIdentifier(node.expression) &&
++      node.expression.text === "globalThis" &&
++      modules.has(node.name.text)
++    ) {
++      if (!(ts.isBinaryExpression(node.parent) && node.parent.left === node)) qualified.push(node);
++      return;
++    }
++    if (
++      ts.isIdentifier(node) &&
++      modules.has(node.text) &&
++      !declared.has(node.text) &&
++      isReference(node)
++    )
++      used.add(node.text);
++    ts.forEachChild(node, visit);
++  };
++  visit(source);
++  if (used.size === 0 && qualified.length === 0) return undefined;
++  let form = text;
++  for (const node of qualified.reverse())
++    form = `${form.slice(0, tokenStartOfNode(node))}scriptc$${node.name.text}${form.slice(node.end)}`;
++  const byModule = new Map<string, [string, string][]>();
++  const bind = (name: string, local: string) => {
++    const module = specifier(file, modules.get(name)!);
++    byModule.set(module, [...(byModule.get(module) ?? []), [name, local]]);
++  };
++  for (const name of used) bind(name, name);
++  for (const name of new Set(qualified.map((node) => node.name.text)))
++    bind(name, `scriptc$${name}`);
++  // An ES module as the compiler takes it: by its extension, its package's
++  // "type", or else its own syntax (Node's detection).
++  if (file.endsWith(".js")) input(() => nearestPackageType(file));
++  if (!isCjsJsFile(source)) {
++    const imports = [...byModule].map(
++      ([module, names]) =>
++        `import { ${names.map(([name, local]) => (name === local ? name : `${name} as ${local}`)).join(", ")} } from ${JSON.stringify(module)};`,
++    );
++    return `${form}\n;${imports.join(" ")}\n`;
++  }
++  const requires = [...byModule].map(
++    ([module, names]) =>
++      `var { ${names.map(([name, local]) => (name === local ? name : `${name}: ${local}`)).join(", ")} } = require(${JSON.stringify(module)}); `,
++  );
++  const first = source.statements.nodes.find(
++    (statement) =>
++      !(ts.isExpressionStatement(statement) && ts.isStringLiteral(statement.expression)),
++  );
++  const at = first === undefined ? form.length : tokenStartOfNode(first);
++  return `${form.slice(0, at)}${requires.join("")}${form.slice(at)}`;
++}
++
++/** A module as a file imports it: a path from the file's folder when the
++ * configuration names a file, which reaches it from any package. */
++function specifier(file: string, module: string): string {
++  if (!module.startsWith("/") && !/^[A-Za-z]:\//.test(module)) return module;
++  const path = relative(dirname(file), module).split("\\").join("/");
++  return path.startsWith(".") ? path : `./${path}`;
++}
++
++/** The names a file declares at its top level, where an import of the same name would clash. */
++function topLevelNames(source: ts.SourceFile): Set<string> {
++  const names = new Set<string>();
++  const add = (name: ts.BindingName | undefined): void => {
++    if (name === undefined) return;
++    if (ts.isIdentifier(name)) names.add(name.text);
++    else
++      for (const element of name.elements.nodes)
++        if (!ts.isOmittedExpression(element)) add(element.name);
++  };
++  for (const statement of source.statements.nodes) {
++    if (ts.isVariableStatement(statement))
++      statement.declarationList.declarations.nodes.forEach((d) => add(d.name));
++    else if (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement))
++      add(statement.name);
++    else if (ts.isImportDeclaration(statement) && statement.importClause !== undefined) {
++      const { name, namedBindings } = statement.importClause;
++      add(name);
++      if (namedBindings !== undefined && ts.isNamespaceImport(namedBindings))
++        add(namedBindings.name);
++      else namedBindings?.elements.nodes.forEach((element) => add(element.name));
++    }
++  }
++  return names;
++}
++
++function isReference(node: ts.Identifier): boolean {
++  const parent = node.parent;
++  if (ts.isPropertyAccessExpression(parent) && parent.name === node) return false;
++  if (
++    (ts.isPropertyAssignment(parent) ||
++      ts.isMethodDeclaration(parent) ||
++      ts.isPropertyDeclaration(parent) ||
++      ts.isGetAccessorDeclaration(parent) ||
++      ts.isSetAccessorDeclaration(parent)) &&
++    parent.name === node
++  )
++    return false;
++  if (ts.isLabeledStatement(parent) || ts.isBreakOrContinueStatement(parent)) return false;
++  return (
++    !ts.isImportSpecifier(parent) &&
++    !ts.isExportSpecifier(parent) &&
++    !ts.isImportClause(parent) &&
++    !ts.isNamespaceImport(parent)
++  );
++}
+diff --git a/packages/compiler/src/frontend/input-tracker.ts b/packages/compiler/src/frontend/input-tracker.ts
+index 5f240c78..aacf8706 100644
+--- a/packages/compiler/src/frontend/input-tracker.ts
++++ b/packages/compiler/src/frontend/input-tracker.ts
+@@ -6,6 +6,7 @@ import { equivalentSourceEdit, type EquivalentSourceEdit } from "./token-equival
+ import {
+   observeSourceText,
+   rewrittenSourceText,
++  TOKEN_SPAN,
+   type SourceTextPredicate,
+   type SourceTextRewrite,
+   type SourceTextSpan,
+@@ -885,6 +886,47 @@ export function trackedWholeText(path: string): void {
+   activeFrontendTracker()?.noteRawRead(resolve(path));
+ }
+ 
++/** Whether `pattern` (without the g and y flags) matches `text`, the
++ * content of `path`, recorded as that fact rather than a read of the whole
++ * text: an edit that keeps the tokens keeps the cache entry only while the
++ * pattern answers the same of it. `answer` is the answer the caller already
++ * has for this text. */
++export function trackedTextMatches(
++  path: string,
++  text: string,
++  pattern: RegExp,
++  answer?: boolean,
++): boolean {
++  const result = answer ?? pattern.test(text);
++  activeFrontendTracker()?.noteTextFact(
++    resolve(path),
++    text,
++    { kind: "matches", source: pattern.source, flags: pattern.flags },
++    result,
++    -1,
++    -1,
++    TOKEN_SPAN,
++  );
++  return result;
++}
++
++/** The form a pass serves some files in instead of their text (globals.ts),
++ * made from the text alone and the project's configuration. */
++let servedForm: ((path: string, text: string) => string | undefined) | undefined;
++
++export function setServedForm(form: typeof servedForm): void {
++  servedForm = form;
++}
++
++/** A file's served form, which may depend on any of its text: the read is
++ * recorded as the file as written, and as a read of all of it. */
++function served(path: string, text: string): string {
++  const form = servedForm?.(path, text);
++  if (form === undefined) return text;
++  activeFrontendTracker()?.noteRawRead(path);
++  return form;
++}
++
+ /** The content of `path` for the parser, which takes its tokens: whatever
+  * else the frontend reads of the text is reported from the syntax tree
+  * (SourceTextObserver). */
+@@ -899,7 +941,7 @@ export function trackedReadSource(path: string): string | null {
+   // to look again for that, so only reads whose identity stands for their
+   // content are served from here.
+   if (cached !== undefined && (cached === null || cached.identity !== null))
+-    return cached === null ? null : cached.text;
++    return cached === null ? null : served(path, cached.text);
+   try {
+     const { text, identity } = readWithIdentity(path);
+     const known = identity === null ? undefined : tracker?.knownDigest(path, identity);
+@@ -908,7 +950,7 @@ export function trackedReadSource(path: string): string | null {
+     record(
+       identity === null ? { op: "file", path, digest } : { op: "file", path, digest, identity },
+     );
+-    return text;
++    return served(path, text);
+   } catch {
+     tracker?.rememberRead(path, null);
+     record({ op: "read-error", path });
+diff --git a/packages/compiler/src/frontend/program-node.ts b/packages/compiler/src/frontend/program-node.ts
+index 1a843483..a5fd42f6 100644
+--- a/packages/compiler/src/frontend/program-node.ts
++++ b/packages/compiler/src/frontend/program-node.ts
+@@ -64,12 +64,12 @@ export function checkPreflightTs7(
+   entryPath: string,
+   sharedHost?: Ts7Host,
+ ): ReturnType<typeof preflightWithHost> {
+-  if (sharedHost !== undefined) return preflightWithHost(entryPath, sharedHost);
+   const services = createNodeFrontendServices();
+   try {
++    if (sharedHost !== undefined) return preflightWithHost(entryPath, sharedHost, services);
+     const host = services.createProgramHost({ cwd: dirname(resolve(entryPath)) });
+     try {
+-      return preflightWithHost(entryPath, host);
++      return preflightWithHost(entryPath, host, services);
+     } finally {
+       host.close();
+     }
+diff --git a/packages/compiler/src/frontend/program.ts b/packages/compiler/src/frontend/program.ts
+index 9dfad152..faa1893e 100644
+--- a/packages/compiler/src/frontend/program.ts
++++ b/packages/compiler/src/frontend/program.ts
+@@ -206,6 +206,7 @@ import {
+ } from "./decl-projection.js";
+ import { importTypeIndexedAccessSources } from "./import-type-indexed-access.js";
+ import { configureTypePatches, packageSourceText } from "./type-patches/layer.js";
++import { configureGlobals, readsNodeTypes } from "./globals.js";
+ import {
+   isVoidInitializerFile,
+   resetVoidInitializerCasts,
+@@ -2001,7 +2002,7 @@ function loadProgram7(
+       ? (configuredPaths as Record<string, string[]>)
+       : null,
+   );
+-  const nodeTypes = config.configFile ? resolveNodeTypes7(entryPath) : null;
++  const nodeTypes = config.configFile && readsNodeTypes() ? resolveNodeTypes7(entryPath) : null;
+   /** Whether the program type-checks against the bundled Node fallback
+    * declarations. A config-less project plans them, but a dependency can
+    * still pull the project's installed `@types/node` in (a
+@@ -2616,6 +2617,11 @@ export function loadProgram(
+     }
+     externalTypes.set(specifier, declarationPath);
+   }
++  // Globals and export conditions the project supplies (globals.ts), first:
++  // the project's configuration below is read in this load's forms.
++  const releaseGlobals = configureGlobals(entryPath, (path, text, kind) =>
++    services.parse(path, text, kind),
++  );
+   // Packages scriptc implements itself, and packages the project marks
+   // never loaded (package-shims.ts), never compile their published
+   // JavaScript, even when named. A registry entry's `sourceVersions`
+@@ -2916,6 +2922,7 @@ export function loadProgram(
+             load.disposeAll();
+           } finally {
+             host.close();
++            releaseGlobals();
+           }
+         }
+       },
+@@ -2924,6 +2931,7 @@ export function loadProgram(
+     (authoredLoad as ReturnType<typeof loadProgram7> | null)?.disposeAll();
+     (authoredHost as ts.Ts7Host | null)?.close();
+     host.close();
++    releaseGlobals();
+     throw error;
+   }
+ }
+@@ -8078,13 +8086,23 @@ function processModuleAliasImport7(spec: string, stmt: ts.ImportDeclaration): bo
+ export function checkPreflightTs7(
+   entryPath: string,
+   host: ts.Ts7Host,
++  /** The parser for the project's scriptc globals and conditions, when it has them. */
++  services?: FrontendServices,
+ ): { diags: ScrDiagnostic[]; moduleOrder: string[] } {
+-  const load = loadProgram7(host, resolve(entryPath));
++  const releaseGlobals = configureGlobals(
++    resolve(entryPath),
++    services && ((path, text, kind) => services.parse(path, text, kind)),
++  );
+   try {
+-    const { diags, moduleOrder } = preflight7(load);
+-    return { diags, moduleOrder: moduleOrder.map((sf) => sf.fileName) };
++    const load = loadProgram7(host, resolve(entryPath));
++    try {
++      const { diags, moduleOrder } = preflight7(load);
++      return { diags, moduleOrder: moduleOrder.map((sf) => sf.fileName) };
++    } finally {
++      load.disposeAll();
++    }
+   } finally {
+-    load.disposeAll();
++    releaseGlobals();
+   }
+ }
+ 
+diff --git a/packages/compiler/src/frontend/resolve.ts b/packages/compiler/src/frontend/resolve.ts
+index 06a8ac19..92046c27 100644
+--- a/packages/compiler/src/frontend/resolve.ts
++++ b/packages/compiler/src/frontend/resolve.ts
+@@ -478,7 +478,7 @@ const JS_REQUIRE_CONDITIONS = new Set(["require", "default", SCRIPTC_CONDITION])
+ 
+ /** Node's ESM runtime conditions. Source-only workspace detection follows
+  * the executable branch rather than the checker-only "types" branch. */
+-const RUNTIME_IMPORT_CONDITIONS = new Set(["import", "node", "default", SCRIPTC_CONDITION]);
++export const RUNTIME_IMPORT_CONDITIONS = new Set(["import", "node", "default", SCRIPTC_CONDITION]);
+ 
+ /** package.json "exports" lookup: exact subpath keys, then '*' patterns
+  * (longest literal prefix wins), condition objects matched against the

@@ -1,7 +1,7 @@
 import { join } from "node:path";
 
 import type { Values } from "../args.ts";
-import { writeSwift } from "../build/apis.ts";
+import { writeApi } from "../build/apis.ts";
 import { buildAppCore, standsIn } from "../build/app-core.ts";
 import { loadProject } from "../build/project.ts";
 import type { Target } from "../build/targets.ts";
@@ -21,7 +21,7 @@ export async function xcode(values: Values, [entry]: string[]) {
   const target = xcodeTarget();
   const surface = checked(project, standsIn(project, target, dev));
   const generated = join(process.env.SRCROOT ?? ".", process.env.TARGET_NAME ?? "", "Generated");
-  writeSwift(project, surface, values.swift ?? generated, dev);
+  writeApi(project, surface, "swift", values.swift ?? generated, dev);
   await buildAppCore(project, surface, target, dev);
 }
 

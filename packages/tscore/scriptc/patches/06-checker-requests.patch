@@ -2,33 +2,83 @@ Fewer requests to the checker.
 
 Lowering asks the checker about types one request at a time, a fifth of an incremental build. The facade now answers
 from a declaration what an anonymous type's declaration says in full: which signatures and index signatures it has,
-whether it has properties, whether it's an array or array-like. The contract and native-view passes
-batch their names, node:inspect's census skips a program that never names inspect, and declaration twins are found by
-file name. A 15,000-line core asks 16,400 times instead of 22,300, for the same IR. Upstream candidate.
+whether it has properties, whether it's an array or array-like. The type mapper reads a type's properties for the util
+record check only when a declaration outside the standard library writes one of its members, jsArgumentsFunctionType
+asks for properties only of a function a JavaScript file declares, the contract pass batches the names it resolves,
+the native-view pass batches the contextual types it asks for, and declaration twins are found by file name. checker.test.ts
+compares each declaration answer with the checker's own. Upstream candidate.
 
 diff --git a/packages/compiler/src/frontend/contract-types.ts b/packages/compiler/src/frontend/contract-types.ts
-index 957dd15e56..2e5e0c6bbe 100644
+index 957dd15e..effbf954 100644
 --- a/packages/compiler/src/frontend/contract-types.ts
 +++ b/packages/compiler/src/frontend/contract-types.ts
-@@ -440,6 +440,25 @@ export function collectContractAnnotations(
+@@ -122,29 +122,35 @@ type MarkerResolution =
+       module?: string;
+     };
+ 
+-/** The marker a type reference names when its name is a named or namespace
+- * import binding of @scriptc/types (`import type { Int32 } from
+- * "@scriptc/types"`, `import type * as sc from "@scriptc/types"`), directly
+- * or through an alias or re-export. */
+-function markerOf(checker: ts.TypeChecker, ref: ts.TypeReferenceNode): MarkerResolution | null {
+-  const name = ref.typeName;
+-  if (ts.isIdentifier(name)) return markerNamed(checker, name, false);
++/** The identifier a type reference or heritage element names a marker by:
++ * the whole name, or the namespace of a qualified one with the member it
++ * reads there. */
++function markerNameOf(node: HeritageElement): { ident: ts.Identifier; member?: string } | null {
++  const name = ts.isTypeReferenceNode(node) ? node.typeName : node.expression;
++  if (ts.isIdentifier(name)) return { ident: name };
+   if (ts.isQualifiedName(name) && ts.isIdentifier(name.left))
+-    return markerNamed(checker, name.left, true, name.right.text);
++    return { ident: name.left, member: name.right.text };
++  if (
++    ts.isPropertyAccessExpression(name) &&
++    ts.isIdentifier(name.expression) &&
++    ts.isIdentifier(name.name)
++  )
++    return { ident: name.expression, member: name.name.text };
+   return null;
+ }
+ 
+-/** The marker a heritage clause names (`implements Acyclic`,
+- * `implements sc.ProgramLifetime`), as an ExpressionWithTypeArguments or,
+- * in TypeScript 7.1's interface `extends` and class `implements`, a
+- * TypeReference. */
+-function markerOfHeritage(checker: ts.TypeChecker, node: HeritageElement): MarkerResolution | null {
+-  if (ts.isTypeReferenceNode(node)) return markerOf(checker, node);
+-  const e = node.expression;
+-  if (ts.isIdentifier(e)) return markerNamed(checker, e, false);
+-  if (ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.expression) && ts.isIdentifier(e.name))
+-    return markerNamed(checker, e.expression, true, e.name.text);
+-  return null;
++/** The marker a type reference or heritage clause names when its name is a
++ * named or namespace import binding of @scriptc/types (`import type { Int32
++ * } from "@scriptc/types"`, `import type * as sc from "@scriptc/types"`),
++ * directly or through an alias or re-export. A heritage clause
++ * (`implements Acyclic`, `implements sc.ProgramLifetime`) is an
++ * ExpressionWithTypeArguments or, in TypeScript 7.1's interface `extends`
++ * and class `implements`, a TypeReference. */
++function markerOf(checker: ts.TypeChecker, node: HeritageElement): MarkerResolution | null {
++  const name = markerNameOf(node);
++  return name === null
++    ? null
++    : markerNamed(checker, name.ident, name.member !== undefined, name.member);
+ }
+ 
+ /** The marker a type reference names, when it names one. */
+@@ -440,15 +446,24 @@ export function collectContractAnnotations(
    const interesting = contractFiles(checker, files);
    for (const sf of files) {
      if (!interesting.has(sf)) continue;
-+    // The names markerOf and markerOfHeritage ask for, in one request.
++    // The names markerOf asks for, in one request.
 +    const names: ts.Node[] = [];
 +    ts.walkPreorder(
 +      sf,
 +      (node) => {
-+        const reference = ts.isTypeReferenceNode(node);
-+        const name = reference
-+          ? node.typeName
-+          : isHeritageElement(node)
-+            ? node.expression
-+            : undefined;
-+        if (ts.isIdentifier(name)) names.push(name);
-+        else if (ts.isQualifiedName(name) && ts.isIdentifier(name.left)) names.push(name.left);
-+        else if (ts.isPropertyAccessExpression(name) && ts.isIdentifier(name.expression))
-+          names.push(name.expression);
++        const name =
++          ts.isTypeReferenceNode(node) || isHeritageElement(node) ? markerNameOf(node) : null;
++        if (name !== null) names.push(name.ident);
 +      },
 +      kinds,
 +    );
@@ -36,51 +86,22 @@ index 957dd15e56..2e5e0c6bbe 100644
      ts.walkPreorder(
        sf,
        (node) => {
-diff --git a/packages/compiler/src/frontend/lowering/inspect-tables.ts b/packages/compiler/src/frontend/lowering/inspect-tables.ts
-index 4d29f3cbe0..6a8b18aa82 100644
---- a/packages/compiler/src/frontend/lowering/inspect-tables.ts
-+++ b/packages/compiler/src/frontend/lowering/inspect-tables.ts
-@@ -81,11 +81,33 @@ function unreachableUse(node: ts.Node): boolean {
-   return false;
- }
- 
-+/** Whether a file spells the name `inspect`. Every way to the value spells it
-+ * in some file of the program: the member an import or a destructured require
-+ * names, or the member a namespace access reads. Resolving an identifier
-+ * asks the checker, so a program without the name asks nothing. */
-+function namesInspect(file: ts.SourceFile): boolean {
-+  let found = false;
-+  ts.walkPreorder(file, (node) => {
-+    if (
-+      (ts.isIdentifier(node) ||
-+        ts.isStringLiteral(node) ||
-+        ts.isNoSubstitutionTemplateLiteral(node)) &&
-+      node.text === "inspect"
-+    ) {
-+      found = true;
-+      return "stop";
-+    }
-+    return undefined;
-+  });
-+  return found;
-+}
-+
- /** Whether any source file of the program reads the inspect value in a
-  * position that can reach its tables. */
- function census(lowerer: Lowerer): boolean {
--  for (const file of lowerer.program.getSourceFiles()) {
--    if (file.isDeclarationFile) continue;
-+  const files = lowerer.program.getSourceFiles().filter((file) => !file.isDeclarationFile);
-+  if (!files.some(namesInspect)) return false;
-+  for (const file of files) {
-     let found = false;
-     // The walk is iterative: an expression nested thousands of levels deep
-     // must not overflow the JS stack before the expression lowering's own
+         const heritage = isHeritageElement(node);
+-        const resolution = heritage
+-          ? markerOfHeritage(checker, node)
+-          : ts.isTypeReferenceNode(node)
+-            ? markerOf(checker, node)
+-            : null;
++        const resolution =
++          heritage || ts.isTypeReferenceNode(node) ? markerOf(checker, node) : null;
+         if (resolution === null) return;
+         if (resolution.kind === "unresolved") {
+           out.diagnostics.push(unresolvedMarker(node, resolution.name, resolution.module));
 diff --git a/packages/compiler/src/frontend/lowering/lowerer.ts b/packages/compiler/src/frontend/lowering/lowerer.ts
-index e8df13d78b..2f4ca184b7 100644
+index 79f45a0b..0c8f2bdc 100644
 --- a/packages/compiler/src/frontend/lowering/lowerer.ts
 +++ b/packages/compiler/src/frontend/lowering/lowerer.ts
-@@ -3008,8 +3008,7 @@ function jsArgumentsFunctionType(lowerer: Lowerer, t: ts.Type): IrType | null {
+@@ -3107,8 +3107,7 @@ function jsArgumentsFunctionType(lowerer: Lowerer, t: ts.Type): IrType | null {
    if (
      sigs.length !== 1 ||
      sigs[0]!.getTypeParameters().length !== 0 ||
@@ -90,7 +111,7 @@ index e8df13d78b..2f4ca184b7 100644
    )
      return null;
    const decl = sigs[0]!.declaration;
-@@ -3020,7 +3019,8 @@ function jsArgumentsFunctionType(lowerer: Lowerer, t: ts.Type): IrType | null {
+@@ -3119,7 +3118,8 @@ function jsArgumentsFunctionType(lowerer: Lowerer, t: ts.Type): IrType | null {
        ts.isFunctionExpression(decl) ||
        ts.isArrowFunction(decl)
      ) ||
@@ -100,7 +121,7 @@ index e8df13d78b..2f4ca184b7 100644
    )
      return null;
    const hasRest = decl.parameters.nodes.some((p) => p.dotDotDotToken !== undefined);
-@@ -13587,6 +13587,22 @@ export class Lowerer {
+@@ -13934,6 +13934,22 @@ export class Lowerer {
          if (from === null) keys.add("*");
          else collect(mapped(from));
        };
@@ -123,7 +144,7 @@ index e8df13d78b..2f4ca184b7 100644
        const visit = (node: ts.Node): void => {
          if (ts.isAsExpression(node) || ts.isTypeAssertion(node))
            flow(node.expression, typeOrNull(node));
-@@ -13595,28 +13611,20 @@ export class Lowerer {
+@@ -13942,28 +13958,20 @@ export class Lowerer {
          else if (initializedBinding(node)) flow(node.initializer!, typeOrNull(node.name ?? node));
          else if (ts.isBinaryExpression(node) && assignmentOperators.has(node.operatorToken.kind))
            flow(node.right, typeOrNull(node.left));
@@ -156,7 +177,7 @@ index e8df13d78b..2f4ca184b7 100644
 +      const values: ts.Expression[] = [];
 +      for (const sf of sourceFiles)
 +        ts.walkPreorder(sf, (node) => {
-+          values.push(...panicSafe(() => placed(node), []));
++          values.push(...placed(node));
 +          return undefined;
 +        });
 +      panicSafe(() => this.checker.prefetchContextualTypes(values), undefined);
@@ -164,10 +185,10 @@ index e8df13d78b..2f4ca184b7 100644
          ts.walkPreorder(sf, (node) => {
            // A checker panic hides this conversion: any array.
 diff --git a/packages/compiler/src/frontend/program.ts b/packages/compiler/src/frontend/program.ts
-index f973702134..f8c3259056 100644
+index faa1893e..12b7478a 100644
 --- a/packages/compiler/src/frontend/program.ts
 +++ b/packages/compiler/src/frontend/program.ts
-@@ -1056,9 +1056,8 @@ function externalTypeFileClosure7(
+@@ -1085,9 +1085,10 @@ function externalTypeFileClosure7(
   * as a root. */
  function declarationTwinRoots7(program: ts.Program): string[] {
    const roots: string[] = [];
@@ -175,12 +196,14 @@ index f973702134..f8c3259056 100644
 -    if (!sf.isDeclarationFile) continue;
 -    const sibling = projectDtsRuntimeSibling(sf.fileName);
 +  for (const name of program.getSourceFileNames()) {
++    // Declarations by file name: getSourceFiles() would load every file.
++    if (!/\.d\.[cm]?ts$/.test(name)) continue;
 +    const sibling = projectDtsRuntimeSibling(name);
      if (sibling !== null) roots.push(sibling);
    }
    return roots;
 diff --git a/packages/compiler/src/frontend/ts7/checker.test.ts b/packages/compiler/src/frontend/ts7/checker.test.ts
-index 7b4d75b50b..9b81042cd2 100644
+index 7b4d75b5..759c2a2c 100644
 --- a/packages/compiler/src/frontend/ts7/checker.test.ts
 +++ b/packages/compiler/src/frontend/ts7/checker.test.ts
 @@ -10,7 +10,7 @@ import { ts7Executable } from "./rpc-api.js";
@@ -192,7 +215,7 @@ index 7b4d75b50b..9b81042cd2 100644
  import { SignatureKind, SymbolFlags, SyntaxKind, TypeFlags } from "./enums.js";
  import { createProgram, Ts7Host } from "./program-adapter.js";
  import type { AstNode } from "./ast-node.js";
-@@ -592,3 +592,102 @@ for (const server of servers)
+@@ -592,3 +592,133 @@ for (const server of servers)
        h.close();
      }
    });
@@ -247,38 +270,69 @@ index 7b4d75b50b..9b81042cd2 100644
 +      "[1, 'two']",
 +      "Object.assign(() => 1, { a: 1 })",
 +    ];
++    // Declarations a JavaScript file adds members to later, or that construct.
++    const script = [
++      "const object = { a: 1, length: 2 };",
++      "const assigned = {};",
++      "assigned.later = 1;",
++      "function Made() { this.a = 1; }",
++      "const expando = () => 1;",
++      "expando.extra = 2;",
++      "const withMethod = { method() {} };",
++      "const jsMethod = withMethod.method;",
++    ];
 +    const h = connect(server, {
-+      "tsconfig.json": config,
++      "tsconfig.json": JSON.stringify({
++        compilerOptions: { strict: true, target: "esnext", types: [], allowJs: true },
++        files: ["main.ts", "script.js"],
++      }),
 +      "main.ts": [
 +        "interface Own { a: number; (): void; new (): Date }",
 +        "function generic<T>(value: T): { (): T } { return () => value }",
 +        "namespace generic { export const a = 1 }",
 +        "enum Choice { A, B }",
++        "declare const methods: { method(a: number): void };",
++        "const signatureMethod = methods.method;",
++        "const declaredMethod = { method() {} }.method;",
++        "const expando = () => 1;",
++        "expando.extra = 2;",
 +        "export {};",
 +        ...shapes.map((shape, i) => `declare const shape${i}: ${shape};`),
 +        ...values.map((value, i) => `const value${i} = ${value};`),
 +      ].join("\n"),
++      "script.js": script.join("\n"),
 +    });
 +    try {
 +      const snapshot = h.session.updateSnapshot({ openProjects: [h.path("tsconfig.json")] });
 +      const project = snapshot.getProjects()[0]!;
 +      const root = project.program.getSourceFile(h.path("main.ts"))!;
++      const js = project.program.getSourceFile(h.path("script.js"))!;
 +      const raw = project.checker;
 +      const names = [
-+        ...shapes.map((_, i) => `shape${i}`),
-+        ...values.map((_, i) => `value${i}`),
-+        "Own",
-+        "generic",
-+        "Choice",
++        ...[
++          ...shapes.map((_, i) => `shape${i}`),
++          ...values.map((_, i) => `value${i}`),
++          "Own",
++          "generic",
++          "Choice",
++          "signatureMethod",
++          "declaredMethod",
++          "expando",
++        ].map((name) => ({ file: root, name })),
++        ...["object", "assigned", "Made", "expando", "withMethod", "jsMethod"].map((name) => ({
++          file: js,
++          name,
++        })),
 +      ];
 +      // Constituents once loaded give answers of their own, so each type is
 +      // asked before and after.
 +      for (const loaded of [false, true]) {
 +        const facade = new CheckerFacade(raw);
-+        for (const name of names) {
-+          const type = facade.getTypeAtLocation(declaration(root, name).name!);
++        for (const { file, name } of names) {
++          const type = facade.getTypeAtLocation(declaration(file, name).name!);
 +          if (loaded && (type.flags & TypeFlags.UnionOrIntersection) !== 0) type.getTypes();
 +          const answers = (checker: CheckerFacade | typeof raw) => ({
++            file: file.fileName,
 +            name,
 +            call: checker.getSignaturesOfType(type, SignatureKind.Call).length,
 +            construct: checker.getSignaturesOfType(type, SignatureKind.Construct).length,
@@ -296,25 +350,28 @@ index 7b4d75b50b..9b81042cd2 100644
 +    }
 +  });
 diff --git a/packages/compiler/src/frontend/ts7/checker.ts b/packages/compiler/src/frontend/ts7/checker.ts
-index 879e2ee061..0b86406387 100644
+index 879e2ee0..76ca4824 100644
 --- a/packages/compiler/src/frontend/ts7/checker.ts
 +++ b/packages/compiler/src/frontend/ts7/checker.ts
-@@ -28,9 +28,11 @@ import { ABSENT, CheckerCache } from "./checker-cache.js";
+@@ -28,10 +28,13 @@ import { ABSENT, CheckerCache } from "./checker-cache.js";
   *    type.flags plus the intrinsic-type singletons for the literal kinds
   *    5.9.3 maps to intrinsics (string/number/bigint/boolean literals), with
   *    IPC only for enum-ish and union types. isTupleType answers shape-true
 - *    and non-object-false locally; isArrayType likewise answers
 - *    non-object-false locally. Both round-trip (memoized) only where object
 - *    identity needs the checker. Immutable union/intersection constituents
+- *    are memoized too because TypeScript 7's Type.getTypes() otherwise
 + *    and non-object-false locally; isArrayType answers false locally for
-+ *    every type that is not a reference. Both round-trip (memoized) only where object
-+ *    identity needs the checker. Signatures, index infos and isArrayLikeType
-+ *    answer from the declaration of an anonymous type that writes all of it
-+ *    (writesNoSignature, writtenMembers). Immutable union/intersection constituents
-  *    are memoized too because TypeScript 7's Type.getTypes() otherwise
++ *    every type that is not a reference. Both round-trip (memoized) only
++ *    where object identity needs the checker. Signatures, properties, index
++ *    infos and isArrayLikeType answer from the declaration of an anonymous
++ *    type that writes all of it (writesNoSignature, writesNoProperty,
++ *    writtenMembers). Immutable union/intersection constituents are
++ *    memoized too because TypeScript 7's Type.getTypes() otherwise
   *    repeats an IPC request. All paths are verified against the raw checker
   *    and against 5.9.3 by the adapter's suites. */
-@@ -47,14 +49,120 @@ import type {
+ 
+@@ -47,14 +50,120 @@ import type {
  } from "./semantic-types.js";
  import { NODE_BATCH_QUERIES, type SemanticChecker as Checker } from "./semantic-checker.js";
  import { symbolNameOf, type SemanticProject as Project } from "./semantic-model.js";
@@ -437,7 +494,7 @@ index 879e2ee061..0b86406387 100644
  /** The bisecting panic fence for batch queries. The prefetch sweeps query
   * nodes/symbols the lowering itself may never ask about, and tsgo can PANIC
   * on some of them (a server-side failure the sync channel surfaces as a
-@@ -287,7 +395,9 @@ export class CheckerFacade {
+@@ -287,7 +396,9 @@ export class CheckerFacade {
      this.ensureActive();
      let sigs = this.cache.callSigsOf.get(type);
      if (sigs === undefined) {
@@ -448,7 +505,7 @@ index 879e2ee061..0b86406387 100644
        this.cache.callSigsOf.set(type, sigs);
      }
      return sigs;
-@@ -298,7 +408,9 @@ export class CheckerFacade {
+@@ -298,7 +409,9 @@ export class CheckerFacade {
      this.ensureActive();
      let sigs = this.cache.ctorSigsOf.get(type);
      if (sigs === undefined) {
@@ -459,7 +516,7 @@ index 879e2ee061..0b86406387 100644
        this.cache.ctorSigsOf.set(type, sigs);
      }
      return sigs;
-@@ -909,7 +1021,7 @@ export class CheckerFacade {
+@@ -909,7 +1022,7 @@ export class CheckerFacade {
      this.ensureActive();
      let props = this.cache.propertiesOfType.get(type);
      if (props === undefined) {
@@ -468,7 +525,7 @@ index 879e2ee061..0b86406387 100644
        this.cache.propertiesOfType.set(type, props);
      }
      return props;
-@@ -961,7 +1073,7 @@ export class CheckerFacade {
+@@ -961,7 +1074,7 @@ export class CheckerFacade {
      this.ensureActive();
      let infos = this.cache.indexInfosOfType.get(type);
      if (infos === undefined) {
@@ -477,7 +534,7 @@ index 879e2ee061..0b86406387 100644
        this.cache.indexInfosOfType.set(type, infos);
      }
      return infos;
-@@ -987,7 +1099,9 @@ export class CheckerFacade {
+@@ -987,7 +1100,9 @@ export class CheckerFacade {
      // union/intersection, and type-parameter objects themselves are not
      // arrays (a narrowed array arm arrives as its object type), so avoid a
      // request for every visibly non-object type just as isTupleType does.
@@ -488,7 +545,7 @@ index 879e2ee061..0b86406387 100644
      let answer = this.cache.arrayTypeAnswer.get(type);
      if (answer === undefined) {
        answer = this.raw.isArrayType(type);
-@@ -1018,7 +1132,12 @@ export class CheckerFacade {
+@@ -1018,7 +1133,12 @@ export class CheckerFacade {
      this.ensureActive();
      let answer = this.cache.arrayLikeAnswer.get(type);
      if (answer === undefined) {
@@ -503,7 +560,7 @@ index 879e2ee061..0b86406387 100644
      }
      return answer;
 diff --git a/packages/compiler/src/frontend/ts7/semantic-model.ts b/packages/compiler/src/frontend/ts7/semantic-model.ts
-index 891722e46f..6b2ecadb0a 100644
+index 891722e4..6b2ecadb 100644
 --- a/packages/compiler/src/frontend/ts7/semantic-model.ts
 +++ b/packages/compiler/src/frontend/ts7/semantic-model.ts
 @@ -995,6 +995,10 @@ export class SemanticType {
@@ -517,18 +574,127 @@ index 891722e46f..6b2ecadb0a 100644
    /** The members of this union's widened type, or undefined when widening
     * changes nothing or its members are unreadable too. */
    private widenedConstituents(): SemanticType[] | undefined {
+diff --git a/packages/compiler/src/frontend/type-mapper.test.ts b/packages/compiler/src/frontend/type-mapper.test.ts
+index b3dc6552..f0af7b8a 100644
+--- a/packages/compiler/src/frontend/type-mapper.test.ts
++++ b/packages/compiler/src/frontend/type-mapper.test.ts
+@@ -1,3 +1,6 @@
++import { mkdtempSync, rmSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
+ import { describe, expect, test } from "vitest";
+ import {
+   F64,
+@@ -17,8 +20,11 @@ import {
+   ShapeRegistry,
+   UnionRegistry,
+   withUndefinedArm,
++  writesOwnMember,
+ } from "./type-mapper.js";
++import * as ts from "./ts7/adapter.js";
+ import type { Type } from "./ts7/adapter.js";
++import { Ts7Host } from "./ts7/program-adapter.js";
+ 
+ describe("union arm lookup", () => {
+   test("indexes large unions while preserving exact equality for colliding function keys", () => {
+@@ -500,3 +506,85 @@ describe("the shape journal", () => {
+     expect(reading.get(id)!.declaredOrder).toEqual(["a", "b"]);
+   });
+ });
++
++test("a type that writes its own member has a member outside the standard library", () => {
++  const dir = mkdtempSync(join(tmpdir(), "scriptc-own-member-"));
++  const host = new Ts7Host({ cwd: dir });
++  const std = join(dir, "std.d.ts");
++  const main = join(dir, "main.ts");
++  host.addVirtualFile(
++    std,
++    [
++      "interface Parsed { values: string; positionals: string[] }",
++      "declare function parse(): Parsed;",
++      "declare function merged(): void;",
++      "declare namespace merged { const values: string }",
++      "declare const literal: { values: string };",
++    ].join("\n"),
++  );
++  // The declarations the gate answers true for, then the ones it leaves to
++  // the checker.
++  const owned = [
++    "const literal0 = { a: 1, 'b': 2 };",
++    "const spreadThenOwn = { ...parse(), values: 1 };",
++    "declare const typeLiteral: { a: number; [key: string]: number };",
++    "interface Own extends Parsed { values: string }",
++    "declare const own: Own;",
++    "declare const functionType: () => void;",
++    "function declared() {}",
++    "declare const declaredValue: typeof declared;",
++    "const expando = () => 1;",
++    "expando.extra = 1;",
++    "declare const methods: { method(): void };",
++    "const method = methods.method;",
++  ];
++  const asked = [
++    "const ownThenSpread = { values: 1, ...parse() };",
++    "const computed = { ['val' + 'ues']: 1 };",
++    "const methodOnly = { method() {} };",
++    "declare const parsed: Parsed;",
++    "declare const fromStd: typeof literal;",
++    "declare const mergedValue: typeof merged;",
++    "declare const signatures: { (): void };",
++    "export {};",
++  ];
++  host.addVirtualFile(main, [...owned, ...asked].join("\n"));
++  try {
++    const program = host.createProgram([main, std], { strict: true, types: [] });
++    const checker = program.getTypeChecker();
++    const isStdlibFile = (file: ts.SourceFile): boolean => file.fileName.endsWith("/std.d.ts");
++    const answers: { name: string; writes: boolean; own: boolean }[] = [];
++    for (const statement of program.getSourceFile(main)!.statements.nodes) {
++      if (!ts.isVariableStatement(statement)) continue;
++      for (const declaration of statement.declarationList.declarations.nodes) {
++        const type = checker.getTypeAtLocation(declaration.name);
++        const members = checker.getPropertiesOfType(type);
++        answers.push({
++          name: (declaration.name as ts.Identifier).text,
++          writes: writesOwnMember(type, { isStdlibFile }),
++          // What the gate skips: a type with no members, or with one no
++          // standard library file declares, is no standard library record.
++          own:
++            members.length === 0 ||
++            members.some((member) =>
++              member.declarations.every((d) => !isStdlibFile(ts.getSourceFileOfNode(d))),
++            ),
++        });
++      }
++    }
++    expect(answers.filter((answer) => answer.writes && !answer.own)).toEqual([]);
++    expect(answers.filter((answer) => answer.writes).map((answer) => answer.name)).toEqual([
++      "literal0",
++      "spreadThenOwn",
++      "typeLiteral",
++      "own",
++      "functionType",
++      "declaredValue",
++      "expando",
++      "method",
++    ]);
++  } finally {
++    host.close();
++    rmSync(dir, { recursive: true, force: true });
++  }
++});
 diff --git a/packages/compiler/src/frontend/type-mapper.ts b/packages/compiler/src/frontend/type-mapper.ts
-index abf88c62e2..81de63c6ba 100644
+index 9c02948d..8f4baa0b 100644
 --- a/packages/compiler/src/frontend/type-mapper.ts
 +++ b/packages/compiler/src/frontend/type-mapper.ts
-@@ -3533,6 +3533,36 @@ function isFetchHeadersUnion(type: ts.Type, ctx: Pick<TypeMapperCtx, "isStdlibFi
+@@ -3644,6 +3644,41 @@ function isFetchHeadersUnion(type: ts.Type, ctx: Pick<TypeMapperCtx, "isStdlibFi
    return headers && other;
  }
  
 +/** Whether a declaration outside the standard library writes one of the
 + * type's members, or it is a function's type, whose members are written
 + * beside it or not at all. */
-+function writesOwnMember(type: ts.Type, ctx: Pick<TypeMapperCtx, "isStdlibFile">): boolean {
++export function writesOwnMember(type: ts.Type, ctx: Pick<TypeMapperCtx, "isStdlibFile">): boolean {
 +  const symbol = type.getSymbol();
 +  const declarations = symbol?.declarations ?? [];
 +  if (
@@ -542,12 +708,17 @@ index abf88c62e2..81de63c6ba 100644
 +    ts.isIdentifier(name) || ts.isStringLiteral(name);
 +  return declarations.some((node) => {
 +    if (ts.isFunctionTypeNode(node)) return true;
-+    if (ts.isObjectLiteralExpression(node))
-+      return node.properties.nodes.some(
-+        (property) =>
-+          (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) &&
-+          named(property.name),
-+      );
++    if (ts.isObjectLiteralExpression(node)) {
++      // A spread replaces a property written before it with its own member.
++      let own = false;
++      for (const property of node.properties.nodes)
++        own = ts.isSpreadAssignment(property)
++          ? false
++          : own ||
++            ((ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) &&
++              named(property.name));
++      return own;
++    }
 +    return (
 +      (ts.isTypeLiteralNode(node) || ts.isInterfaceDeclaration(node)) &&
 +      node.members.nodes.some((member) => ts.isPropertySignature(member) && named(member.name))
@@ -558,7 +729,7 @@ index abf88c62e2..81de63c6ba 100644
  function isReceiveMessageResult(
    type: ts.Type,
    ctx: Pick<TypeMapperCtx, "checker" | "isStdlibFile">,
-@@ -4404,9 +4434,11 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
+@@ -4534,9 +4569,11 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
      // ReturnType and instantiated conditional types can erase the alias.
      // Require every member to retain the util declaration provenance so
      // unrelated records with similar property names keep their own layout.
@@ -573,3 +744,20 @@ index abf88c62e2..81de63c6ba 100644
    }
    // The lib's BOXED wrapper interfaces used as TYPES (`const n: Number =
    // 5`): every value such a slot can hold IS the primitive — `new
+diff --git a/packages/compiler/src/program-facts.ts b/packages/compiler/src/program-facts.ts
+index 243ef47d..bc74785d 100644
+--- a/packages/compiler/src/program-facts.ts
++++ b/packages/compiler/src/program-facts.ts
+@@ -1144,12 +1144,6 @@ export const PROGRAM_SCANS: readonly ProgramScan[] = [
+     "discovery",
+     "program roots of the entry package, including each JSX file's automatic runtime module",
+   ),
+-  scan(
+-    "frontend/program.ts#declarationTwinRoots7",
+-    1,
+-    "discovery",
+-    "program roots for the runtime implementation of each project declaration the program holds (a `.d.ts` beside the JavaScript it describes)",
+-  ),
+   scan(
+     "frontend/program.ts#cjsStarReexportSources",
+     2,

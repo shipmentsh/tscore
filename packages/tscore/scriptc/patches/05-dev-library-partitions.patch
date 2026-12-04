@@ -1,0 +1,543 @@
+Dev libraries compile in cached, parallel partitions and keep them as archive members.
+
+A dev library's program was split into shards, compiled four at a time and merged with a relocatable link. Apple's ld
+drops every DWARF section in -r mode, so a macOS or iOS dev archive carried no debug info, and an edit recompiled every
+shard. A dev library now emits the LLVM helper's partitions, as a dev executable does: they compile on the helper's
+threads, an edit recompiles only the partitions it changes, and the archive holds them as members, so without
+abi.localize_runtime no merge runs and every compile unit keeps its debug info. With abi.localize_runtime the partitions
+are still linked relocatably with the runtime to demote their symbols, so such an archive for macOS or iOS still has
+none. The functions and globals the helper shares between partitions stay hidden global symbols in the archive, where
+the shard merge made them local again. They carry scriptc's sc_ prefix, like the runtime's scr_ symbols, which already
+keep two archives built without abi.localize_runtime from linking into one program. The library-only shard split is
+gone. On a 34 MB core an edit's objects take about 0.3 s instead of 2.9 s. The native compiler's library path does the
+same. Upstream candidate.
+
+diff --git a/packages/compiler/src/backend/library-pack.ts b/packages/compiler/src/backend/library-pack.ts
+index a7ecef8e..e437e395 100644
+--- a/packages/compiler/src/backend/library-pack.ts
++++ b/packages/compiler/src/backend/library-pack.ts
+@@ -5,6 +5,7 @@ import { basename, dirname, join } from "node:path";
+ import { promisify } from "node:util";
+ import { installBytes } from "../library/cache-primitives.js";
+ import { emitNativeArtifact } from "./native-codegen.js";
++import { nativeProgramPartitions } from "./native-codegen-core.js";
+ import { linkNativeExecutable } from "./linker.js";
+ import type { NativeLinkFeatures } from "./native-link-info.js";
+ import { withRequiredLinkFeatures } from "./native-link-info-core.js";
+@@ -166,53 +167,31 @@ export async function compilePackedLibrary(
+       };
+       const archiver = isZigDriver(driver) ? [driver.argv[0]!, "ar"] : ["ar"];
+       const stem = basename(options.cPath).replace(/\.ll$/, "");
+-      const emit = async (source: string, name: string): Promise<string> => {
+-        const outputPath = join(buildDir, name);
+-        await emitNativeArtifact({
+-          outputPath,
+-          llvm: source,
+-          sourcePath: options.cPath,
+-          outputKind: "obj",
+-          optimization: optimization === "dev" ? "0" : "2",
+-          target,
+-        });
+-        return outputPath;
+-      };
+-      let program: string;
+-      const shards = options.programShards;
+-      if (shards !== undefined && shards.length > 1 && options.programPublicSymbols !== undefined) {
+-        const objects: string[] = [];
+-        // Limit active helper processes: large compiler libraries otherwise
+-        // multiply LLVM's peak memory by the number of shards.
+-        for (let start = 0; start < shards.length; start += 4) {
+-          objects.push(
+-            ...(await Promise.all(
+-              shards
+-                .slice(start, start + 4)
+-                .map((shard, offset) => emit(shard.source(), `shard-${start + offset}.o`)),
+-            )),
+-          );
+-        }
+-        program = await localizeLibraryObjects(
+-          driver,
+-          archiver,
+-          buildDir,
+-          objects,
+-          [],
+-          options.programPublicSymbols,
+-          stem,
+-          target.platform,
+-          { inProcessElf: true },
+-        );
+-      } else {
+-        program = await emit(
+-          options.programSource ?? (await readFile(options.cPath, "utf8")),
+-          `${stem}.o`,
+-        );
+-      }
+-      const roots = [program];
++      const emit = async (source: string, name: string, partitions = 1): Promise<string[]> =>
++        (
++          await emitNativeArtifact({
++            outputPath: join(buildDir, name),
++            llvm: source,
++            sourcePath: options.cPath,
++            outputKind: "obj",
++            optimization: optimization === "dev" ? "0" : "2",
++            target,
++            partitions,
++          })
++        ).outputPaths;
++      const source = options.programSource ?? (await readFile(options.cPath, "utf8"));
++      // A dev library keeps the helper's cached, parallel partitions as
++      // archive members, as an executable links them: an edit recompiles only
++      // the partitions it changes, and no relocatable link merges them (Apple's
++      // drops DWARF).
++      const program = await emit(
++        source,
++        `${stem}.o`,
++        optimization === "dev" ? nativeProgramPartitions(Buffer.byteLength(source), true) : 1,
++      );
++      const roots = [...program];
+       if (options.identityLlvmSource !== undefined)
+-        roots.push(await emit(options.identityLlvmSource, `${stem}.identity.o`));
++        roots.push(...(await emit(options.identityLlvmSource, `${stem}.identity.o`)));
+       const support = selection.runtimeObjects.map((path) => stage.replacements.get(path)!);
+       for (const [index, archive] of selection.archives.entries()) {
+         const input = stage.replacements.get(archive)!;
+diff --git a/packages/compiler/src/backend/llvm/split.test.ts b/packages/compiler/src/backend/llvm/split.test.ts
+index 01cdbd0e..c9b375b8 100644
+--- a/packages/compiler/src/backend/llvm/split.test.ts
++++ b/packages/compiler/src/backend/llvm/split.test.ts
+@@ -3,7 +3,7 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+ import { tmpdir } from "node:os";
+ import { join } from "node:path";
+ import { afterAll, expect, test } from "vitest";
+-import { splitLlvmLibraryProgram, splitLlvmProgram, splitLlvmProgramFile } from "./split.js";
++import { splitLlvmProgram, splitLlvmProgramFile } from "./split.js";
+ import { LlvmDebugInfo } from "./debug-info.js";
+ import { VOID } from "../../ir/ir.js";
+ 
+@@ -392,7 +392,7 @@ test("personality routines stay on definitions when splitting LLVM modules", asy
+   ).toBe(3);
+ });
+ 
+-test("dev libraries split at the measured 2MB crossover while executables retain 4MB", () => {
++test("executables keep one module below 4MB", () => {
+   const body = Array.from(
+     { length: 700 },
+     (_, i) =>
+@@ -402,10 +402,6 @@ test("dev libraries split at the measured 2MB crossover while executables retain
+   expect(Buffer.byteLength(source)).toBeGreaterThan(2 * 1024 * 1024);
+   expect(Buffer.byteLength(source)).toBeLessThan(4 * 1024 * 1024);
+   expect(splitLlvmProgram(source)).toBeNull();
+-  expect(splitLlvmLibraryProgram(source)?.shards).toHaveLength(5);
+-
+-  const belowCrossover = source.slice(0, Math.floor(1.9 * 1024 * 1024));
+-  expect(splitLlvmLibraryProgram(belowCrossover)).toBeNull();
+ });
+ 
+ test("every shard compiles and its merged object exposes only canonical public definitions", async () => {
+diff --git a/packages/compiler/src/backend/llvm/split.ts b/packages/compiler/src/backend/llvm/split.ts
+index a2dd2116..e1c9cac3 100644
+--- a/packages/compiler/src/backend/llvm/split.ts
++++ b/packages/compiler/src/backend/llvm/split.ts
+@@ -49,14 +49,6 @@ export interface LlvmProgramSplitOptions {
+ 
+ const DEFAULT_TARGET_BYTES = 2 * 1024 * 1024;
+ const DEFAULT_MINIMUM_BYTES = 4 * 1024 * 1024;
+-// Library edits pay a relocatable merge/archive cost after shard compilation,
+-// but their stable per-bucket object cache starts winning earlier than the
+-// executable lane's whole-program posture. Node 24 Linux profiling across
+-// 1.62–3.24MB generated modules found the crossover at roughly 2MB; four
+-// function buckets were the best general tradeoff for the 2.15MB target and
+-// remained profitable through 3.24MB. Executables retain the defaults above.
+-const LIBRARY_TARGET_BYTES = 768 * 1024;
+-const LIBRARY_MINIMUM_BYTES = 2 * 1024 * 1024;
+ 
+ interface FunctionDef {
+   /** UTF-8 length of the definition's text. */
+@@ -526,11 +518,3 @@ function shardModule(
+     ],
+   };
+ }
+-
+-/** Dev-library policy tuned independently from executable splitting. */
+-export function splitLlvmLibraryProgram(source: string): LlvmProgramSplit | null {
+-  return splitLlvmProgram(source, {
+-    minimumBytes: LIBRARY_MINIMUM_BYTES,
+-    targetBytes: LIBRARY_TARGET_BYTES,
+-  });
+-}
+diff --git a/packages/compiler/src/backend/native/contracts.ts b/packages/compiler/src/backend/native/contracts.ts
+index bea45b07..fe7728d0 100644
+--- a/packages/compiler/src/backend/native/contracts.ts
++++ b/packages/compiler/src/backend/native/contracts.ts
+@@ -538,10 +538,12 @@ export interface LibArchiveOptions {
+    * spelling. Library assembly uses this for the identity-free projection of
+    * a complete caller-visible TU; its bytes drive every native cache key. */
+   programSource?: string;
+-  /** Optional equivalent LLVM modules for native compilation. The public
+-   * `programSource` remains the canonical TU/cache identity; these stable
+-   * shards compile independently and are relocatably merged into one program
+-   * object before archive assembly. */
++  /** Optional equivalent LLVM modules for the external toolchain's archive
++   * (compileLibArchive). The public `programSource` remains the canonical
++   * TU/cache identity; these stable shards compile independently and are
++   * relocatably merged into one program object before archive assembly. The
++   * packed lane (compilePackedLibrary) ignores them: a dev library there
++   * keeps the LLVM helper's partitions as archive members. */
+   programShards?: readonly { name: string; source: () => string }[];
+   /** Canonical externally visible definitions retained while the shard merge
+    * demotes generated cross-shard linkage back to local symbols. */
+diff --git a/packages/compiler/src/index.ts b/packages/compiler/src/index.ts
+index 41d27a86..35441921 100644
+--- a/packages/compiler/src/index.ts
++++ b/packages/compiler/src/index.ts
+@@ -164,11 +164,7 @@ import {
+   platformLinkerSupportsPersistentCache,
+   resolvePlatformLinker,
+ } from "./backend/linker.js";
+-import {
+-  splitLlvmLibraryProgram,
+-  splitLlvmProgram,
+-  splitLlvmProgramFile,
+-} from "./backend/llvm/split.js";
++import { splitLlvmProgram, splitLlvmProgramFile } from "./backend/llvm/split.js";
+ import {
+   emitLibraryIdentityLines,
+   replaceLibraryIdentity,
+@@ -2701,21 +2697,14 @@ async function compileLibraryNative(
+   const localizeSymbols = libraryLocalizeSymbols(profile);
+   let identityLlvmSource: string | undefined;
+   let programSource: string | undefined;
+-  if (
+-    profile.sidecar !== null ||
+-    (profile.emission === "llvm" && profile.optimization === "dev" && !sanitize)
+-  ) {
+-    const publicSource = await readFile(llvmPath, "utf8");
+-    programSource = publicSource;
+-  }
+   if (profile.sidecar !== null) {
+     if (features.buildId === undefined)
+       throw new InternalCompilerError("library identity TU has no build id");
+-    const withoutIdentity = stripLibraryIdentity(programSource!);
+-    if (withoutIdentity === programSource) {
++    const publicSource = await readFile(llvmPath, "utf8");
++    programSource = stripLibraryIdentity(publicSource);
++    if (programSource === publicSource) {
+       throw new InternalCompilerError("generated public library TU has no identity region");
+     }
+-    programSource = withoutIdentity;
+     identityLlvmSource = emitLibraryIdentityLines(
+       {
+         buildIdSymbol: profile.sidecar.buildIdSymbol,
+@@ -2726,13 +2715,6 @@ async function compileLibraryNative(
+       "",
+     ).join("\n");
+   }
+-  const llvmSplit =
+-    profile.emission === "llvm" &&
+-    profile.optimization === "dev" &&
+-    !sanitize &&
+-    programSource !== undefined
+-      ? splitLlvmLibraryProgram(programSource)
+-      : null;
+   const packTarget = !sanitize ? nativeCodegenTarget() : null;
+   if (!sanitize && packTarget === null)
+     throw new NativeCodegenError(
+@@ -2744,12 +2726,6 @@ async function compileLibraryNative(
+     cPath: llvmPath,
+     ...(programSource !== undefined ? { programSource } : {}),
+     ...(identityLlvmSource !== undefined ? { identityLlvmSource } : {}),
+-    ...(llvmSplit !== null
+-      ? {
+-          programShards: llvmSplit.shards,
+-          programPublicSymbols: llvmSplit.publicSymbols,
+-        }
+-      : {}),
+     outPath: archivePath,
+     cacheIdentity: "scriptc-generated-library-v1",
+     sanitize,
+diff --git a/packages/compiler/src/native/compiler.ts b/packages/compiler/src/native/compiler.ts
+index 5c5f4c30..0b6f0252 100644
+--- a/packages/compiler/src/native/compiler.ts
++++ b/packages/compiler/src/native/compiler.ts
+@@ -65,7 +65,7 @@ import {
+   libraryWasmRefusal,
+ } from "../library/prepare.js";
+ import { clearFenceEvalCaches } from "../library/fence-eval.js";
+-import { archiveNativeLibrary, localizeNativeLibrary, linkNativeWasmLibrary } from "./library.js";
++import { archiveNativeLibrary, linkNativeWasmLibrary } from "./library.js";
+ import { compilerInstalledPackage, type NativeToolchain } from "./toolchain.js";
+ import { setIslandBuildHost } from "../node-islands/host.js";
+ import { createComptimeEvaluator } from "../frontend/comptime.js";
+@@ -81,7 +81,6 @@ import {
+   type NativeProfileMatch,
+   type NativeProfileOptions,
+ } from "../backend/native-profile.js";
+-import { splitLlvmLibraryProgram } from "../backend/llvm/split.js";
+ import {
+   nativeFrontendExclusions,
+   prepareNativeExecutable,
+@@ -461,44 +460,27 @@ export class NativeCompiler {
+     output: string,
+     source: string,
+     optimization: NativeOptimization,
+-    stage: string,
+     library: boolean,
+     profile?: NativeProfileOptions,
+     llvmDigest?: () => string,
+   ): NativeObjects {
+-    // Library archives merge dev shards relocatably; executables link the
+-    // helper's program partitions directly.
+-    const llvm =
+-      library && optimization === "dev" && this.toolchain.target.platform !== "wasi"
+-        ? readFileSync(input, "utf8")
+-        : null;
+-    const split = llvm === null ? null : splitLlvmLibraryProgram(llvm);
+-    if (split === null) {
+-      const partitions = library
++    // A dev library keeps the helper's cached, parallel partitions as archive
++    // members, as an executable links them. A WebAssembly library links one
++    // object.
++    const partitions =
++      library && (optimization !== "dev" || this.toolchain.target.platform === "wasi")
+         ? 1
+         : nativeProgramPartitions(statSync(input).size, optimization === "dev");
+-      return this.emitObject(
+-        input,
+-        output,
+-        source,
+-        optimization,
+-        "obj",
+-        partitions,
+-        profile,
+-        llvmDigest,
+-      );
+-    }
+-    const objects: string[] = [];
+-    for (const [index, shard] of split.shards.entries()) {
+-      const shardInput = join(stage, `shard-${index}.ll`);
+-      const shardOutput = join(stage, `shard-${index}` + this.toolchain.target.outputSuffixes.obj);
+-      writeFileSync(shardInput, shard.source());
+-      this.emitObject(shardInput, shardOutput, source + "." + shard.name, optimization, "obj");
+-      objects.push(shardOutput);
+-    }
+-    const merged = localizeNativeLibrary(this.toolchain, stage, objects, [], split.publicSymbols);
+-    renameSync(merged, output);
+-    return { paths: [output] };
++    return this.emitObject(
++      input,
++      output,
++      source,
++      optimization,
++      "obj",
++      partitions,
++      profile,
++      llvmDigest,
++    );
+   }
+ 
+   compile(entry: string, options: CompileRequestOptions): CompileRequestResult {
+@@ -713,7 +695,6 @@ export class NativeCompiler {
+             object,
+             entry,
+             optimization,
+-            stage,
+             false,
+             profile,
+             digestLlvm,
+@@ -1028,6 +1009,7 @@ export class NativeCompiler {
+       const stagedArchive = join(stage, wasm ? "output.wasm" : "output.a");
+       const localizeSymbols = libraryLocalizeSymbols(profile);
+       const program = join(stage, "program" + toolchain.target.outputSuffixes.obj);
++      let programObjects = [program];
+       if (options.sanitize) {
+         runNativeTool(sanitizerDriver(toolchain), [
+           ...sanitizerFlags(toolchain, profile.optimization),
+@@ -1038,14 +1020,13 @@ export class NativeCompiler {
+         ]);
+         requireNativeArtifact(program);
+       } else
+-        this.emitProgramObject(
++        programObjects = this.emitProgramObject(
+           llvmInput,
+           program,
+           profile.entry,
+           profile.optimization,
+-          stage,
+           true,
+-        );
++        ).paths;
+       timing("native-object");
+       if (wasm) {
+         linkNativeWasmLibrary({
+@@ -1059,7 +1040,7 @@ export class NativeCompiler {
+       } else {
+         archiveNativeLibrary({
+           toolchain,
+-          programObject: program,
++          programObjects,
+           outputPath: stagedArchive,
+           stage,
+           runtime,
+diff --git a/packages/compiler/src/native/library.ts b/packages/compiler/src/native/library.ts
+index cee1e386..92c3f97a 100644
+--- a/packages/compiler/src/native/library.ts
++++ b/packages/compiler/src/native/library.ts
+@@ -102,15 +102,14 @@ export function localizeNativeLibrary(
+ 
+ export function archiveNativeLibrary(options: {
+   toolchain: NativeToolchain;
+-  programObject: string;
++  programObjects: string[];
+   outputPath: string;
+   stage: string;
+   runtime: NativeRuntimePack;
+   localizeSymbols?: string[];
+ }): void {
+-  const { toolchain, stage } = options;
++  const { toolchain, stage, programObjects } = options;
+   const ar = archiver(toolchain);
+-  const program = options.programObject;
+   const support = [...options.runtime.runtimeObjects];
+   for (let index = 0; index < options.runtime.archives.length; index++) {
+     const archive = options.runtime.archives[index]!;
+@@ -123,8 +122,8 @@ export function archiveNativeLibrary(options: {
+   }
+   const objects =
+     options.localizeSymbols === undefined
+-      ? [program, ...support]
+-      : [localizeNativeLibrary(toolchain, stage, [program], support, options.localizeSymbols)];
++      ? [...programObjects, ...support]
++      : [localizeNativeLibrary(toolchain, stage, programObjects, support, options.localizeSymbols)];
+   runNativeTool(ar.executable, [...ar.args, "rcs", options.outputPath, ...objects], undefined, {
+     ...process.env,
+     ZERO_AR_DATE: "1",
+diff --git a/tests/harness/library-mode.test.ts b/tests/harness/library-mode.test.ts
+index 73ffcd7f..f23d20f4 100644
+--- a/tests/harness/library-mode.test.ts
++++ b/tests/harness/library-mode.test.ts
+@@ -76,7 +76,7 @@
+  *                           non-function value as what it is)
+  */
+ import { execFileSync, spawnSync } from "node:child_process";
+-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
++import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+ import { basename, join } from "node:path";
+ import { describe, expect, test } from "vitest";
+ import { compileLibrary, type ScrDiagnostic } from "@scriptc/compiler";
+@@ -249,6 +249,115 @@ describe.each(EMISSIONS)("library mode, %s emission", (emission) => {
+     expect([...undef].filter((s) => loopish.test(s))).toEqual([]);
+   });
+ 
++  /* ── dev partitions: the helper's partitions as archive members ───────── */
++
++  test("a dev library keeps its program partitions as archive members", async () => {
++    // Eight modules of chained functions: the program text passes the size
++    // at which a dev build divides it, and the chain crosses partitions.
++    const dir = join(cacheDir, `partitions-${emission}`);
++    rmSync(dir, { recursive: true, force: true });
++    mkdirSync(dir, { recursive: true });
++    const modules = 8;
++    const steps = 6;
++    for (let m = 0; m < modules; m++) {
++      const lines = m === 0 ? [] : [`import { step${m - 1}_${steps - 1} } from "./m${m - 1}.js";`];
++      for (let i = 0; i < steps; i++) {
++        const previous =
++          i > 0 ? `step${m}_${i - 1}(x)` : m > 0 ? `step${m - 1}_${steps - 1}(x)` : "x";
++        lines.push(
++          `${i === steps - 1 ? "export " : ""}function step${m}_${i}(x: number): number {`,
++          `  return ${previous} + ${m * steps + i};`,
++          "}",
++        );
++      }
++      writeFileSync(join(dir, `m${m}.ts`), `${lines.join("\n")}\n`);
++    }
++    const last = `step${modules - 1}_${steps - 1}`;
++    writeFileSync(
++      join(dir, "lib.ts"),
++      `import { ${last} } from "./m${modules - 1}.js";\nexport function sum(x: number): number {\n  return ${last}(x);\n}\n`,
++    );
++    const profilePath = join(dir, "profile.json");
++    writeFileSync(
++      profilePath,
++      JSON.stringify({
++        profile_format: 1,
++        name: "conformance-partitions",
++        entry: join(dir, "lib.ts"),
++        emission,
++        optimization: "dev",
++        abi: {
++          prefix: "pt_",
++          init_symbol: "pt_init",
++          sink_register_symbol: "pt_set_panic_sink",
++          collect_symbol: "pt_collect",
++          result_reset_symbol: null,
++        },
++        exports: [{ export: "sum", symbol: "pt_sum", params: ["f64"], returns: "f64" }],
++      }),
++    );
++    const result = await compileLibrary({ profilePath, outDir: dir, sanitize: false });
++    if (!result.ok) throw new Error(result.diagnostics.map((d) => d.message).join("\n"));
++    const archive = result.archivePath;
++
++    const members = execFileSync("ar", ["t", archive], { encoding: "utf8" }).split("\n");
++    const program = members.filter((name) => /^lib\.lib(\.part\d+)?\.o$/.test(name));
++    expect(program.length).toBeGreaterThan(1);
++    expect(program.sort()).toEqual(
++      [
++        "lib.lib.o",
++        ...Array.from({ length: program.length - 1 }, (_, i) => `lib.lib.part${i + 1}.o`),
++      ].sort(),
++    );
++    const { defined, undef } = nmSymbols(archive);
++    expect([...defined].filter((s) => s.startsWith("pt_")).sort()).toEqual([
++      "pt_collect",
++      "pt_init",
++      "pt_set_panic_sink",
++      "pt_sum",
++    ]);
++    expect([...undef].filter((s) => s.startsWith("pt_"))).toEqual([]);
++    // No relocatable link merged the partitions, so each keeps its debug
++    // information, on Apple targets too.
++    const headers = spawnSync("objdump", ["-h", archive], { encoding: "utf8" });
++    if (headers.status === 0) {
++      const withDwarf = new Set<string>();
++      let member = "";
++      for (const line of headers.stdout.split("\n")) {
++        member = /([\w.-]+\.o)\)?:\s+file format/.exec(line)?.[1] ?? member;
++        if (/debug_info/.test(line)) withDwarf.add(member);
++      }
++      expect(program.filter((name) => withDwarf.has(name)).length).toBeGreaterThan(1);
++    }
++
++    writeFileSync(
++      join(dir, "probe.c"),
++      [
++        "#include <stdint.h>",
++        "#include <stdio.h>",
++        "extern void pt_init(void);",
++        "extern void pt_set_panic_sink(void (*fn)(void *, const uint8_t *, size_t, uint64_t), void *ctx);",
++        "extern double pt_sum(double x);",
++        "static void sink(void *ctx, const uint8_t *msg, size_t len, uint64_t addr) {",
++        "  (void)ctx; (void)msg; (void)len; (void)addr;",
++        '  printf("UNEXPECTED SINK\\n");',
++        "}",
++        "int main(void) {",
++        "  pt_set_panic_sink(sink, NULL);",
++        "  pt_init();",
++        '  printf("sum: %.0f\\n", pt_sum(1));',
++        "  return 0;",
++        "}",
++        "",
++      ].join("\n"),
++    );
++    const bin = join(dir, "probe");
++    execFileSync("clang", ["-std=c11", join(dir, "probe.c"), archive, "-lm", "-o", bin]);
++    const run = runProbe(bin);
++    expect(run.status, run.stderr).toBe(0);
++    expect(run.stdout).toBe(`sum: ${1 + ((modules * steps - 1) * modules * steps) / 2}\n`);
++  });
++
+   /* ── K12: the npm posture's compile side ─────────────────────────────── */
+ 
+   test("K12: an eligible npm package (and its own dep) compiles statically", async () => {

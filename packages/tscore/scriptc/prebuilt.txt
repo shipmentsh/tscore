@@ -1,0 +1,2 @@
+# The prebuilt scriptc setup.sh downloads, with its sha256: one line per system, which the scriptc workflow prints when
+# it puts a build on a release. A system without its line here builds from source.
