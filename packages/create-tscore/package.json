@@ -53,11 +53,11 @@
   ],
   "type": "module",
   "scripts": {
-    "prepare": "vp pack",
+    "prepare": "bun run build",
     "build": "vp pack",
     "check": "vp check",
     "format": "vp check --fix",
-    "prepack": "vp pack && node notices.ts && rm -rf starters && mkdir starters && cp -R ../../starters/basic starters/",
+    "prepack": "bun run build && node notices.ts && rm -rf starters && mkdir starters && cp -R ../../starters/basic starters/",
     "postpack": "rm -rf starters THIRD_PARTY_NOTICES.md"
   },
   "devDependencies": {

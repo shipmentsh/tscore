@@ -70,7 +70,7 @@
     "access": "public"
   },
   "scripts": {
-    "prepare": "vp pack",
+    "prepare": "bun run build",
     "build": "vp pack",
     "test": "vp test",
     "check": "vp check",
