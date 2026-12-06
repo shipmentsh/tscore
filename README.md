@@ -107,7 +107,7 @@ private async void Add(object sender, RoutedEventArgs e) => await Core.AddNoteAs
 
 ### Rust
 
-GTK 4 and libadwaita on Linux.
+GTK 4 and libadwaita on Linux, with Rust 1.95 or newer from rustup: distributions' own Rust is often older.
 
 ```rust
 let core = NotesCore::new();

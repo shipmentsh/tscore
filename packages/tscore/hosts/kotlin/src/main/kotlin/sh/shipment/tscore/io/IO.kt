@@ -34,9 +34,9 @@ internal class IO(val engine: Engine, val generation: Int) {
       timers.values.forEach { it.cancel(false) }
       timers.clear()
     }
-    sockets.values.forEach { runCatching { it.web.cancel() } }
+    sockets.values.forEach { quietly { it.web.cancel() } }
     sockets.clear()
-    databases.values.forEach { runCatching { it.close() } }
+    databases.values.forEach { quietly { it.close() } }
     databases.clear()
   }
 
@@ -90,5 +90,13 @@ internal class IO(val engine: Engine, val generation: Int) {
       "error" -> Log.e(engine.tag, text)
       else -> Log.i(engine.tag, text)
     }
+  }
+}
+
+/** Runs a step whose failure doesn't matter, such as closing what's already closed. */
+internal inline fun quietly(step: () -> Unit) {
+  try {
+    step()
+  } catch (ignored: Exception) {
   }
 }

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Puts the pinned, patched scriptc into the folder given (tscore setup passes ~/.tscore/scriptc-0.5.0), and does
+# Puts the pinned, patched scriptc into the folder given (tscore setup passes ~/.tscore/scriptc-0.5.1), and does
 # nothing when it's already there. Where tscore's releases have it prebuilt for this system, tag and patches, with its
 # sha256 in prebuilt.txt, it downloads that; otherwise, or with TSCORE_SCRIPTC_SOURCE set, it builds it, which needs git,
 # node, pnpm 11 and curl, with Xcode on a Mac, clang on Linux, or Git Bash and x64 Node on Windows, which runs emulated
@@ -9,7 +9,7 @@
 set -eu
 : "${1:?usage: setup.sh <folder>}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
-VERSION=v0.5.0
+VERSION=v0.5.1
 PATCHES="$HERE/patches"
 
 sha256() { if command -v shasum >/dev/null; then shasum -a 256; else sha256sum; fi | cut -d' ' -f1; }
@@ -19,6 +19,11 @@ sha256() { if command -v shasum >/dev/null; then shasum -a 256; else sha256sum; 
 PATCHED="$(cat "$PATCHES"/*.patch | sha256)"
 EXTRAS="${ANDROID_NDK_ROOT:+ android}${TSCORE_WINDOWS_ARM64:+ arm64}"
 STAMP="$VERSION $PATCHED$EXTRAS"
+# What the runtime packs are built from: the parts of the patches outside the compiler, its tests and docs. A patch
+# change that leaves those alone keeps the packs already built.
+RUNTIME="$VERSION $(for patch in "$PATCHES"/*.patch; do
+  awk '/^diff --git /{ keep = $3 !~ /^a\/(packages\/compiler|tests|docs)\// } keep' "$patch"
+done | sha256)"
 mkdir -p "$1"
 cd "$1"
 ARCH="$(uname -m | sed -e s/aarch64/arm64/ -e s/x86_64/x64/)"
@@ -90,27 +95,47 @@ for tool in git node pnpm; do
   command -v "$tool" >/dev/null || { echo "scriptc's build needs $tool on PATH" >&2; exit 1; }
 done
 
+KEPT=
 if [ ! -d src ] || [ "$(cat patched 2>/dev/null)" != "$PATCHED" ]; then
-  rm -rf src src.partial patched
+  rm -rf packs
+  if [ -d src ] && [ "$(cat runtime 2>/dev/null)" = "$RUNTIME" ]; then
+    mkdir packs
+    for pack in src/packages/runtime-*/; do
+      if [ -d "${pack}artifacts" ]; then mv "$pack" "packs/$(basename "$pack")"; fi
+    done
+  fi
+  rm -rf src src.partial patched runtime
   git clone --depth 1 --branch "$VERSION" https://github.com/vercel-labs/scriptc.git src.partial
   for patch in "$PATCHES"/*.patch; do git -C src.partial apply "$patch"; done
+  for pack in packs/*/; do
+    if [ -d "$pack" ]; then
+      name="$(basename "$pack")"
+      rm -rf "src.partial/packages/$name" && mv "$pack" "src.partial/packages/$name"
+      KEPT="$KEPT $name"
+    fi
+  done
+  rm -rf packs
   mv src.partial src
   echo "$PATCHED" > patched
 fi
+# Builds a runtime pack, unless it was kept from the build before.
+pack() {
+  case "$KEPT " in *" runtime-$1 "*) echo "Keeping the runtime-$1 pack: no patch to it changed" ;; *) node "packages/runtime-$1/scripts/build.mjs" ;; esac
+}
 
 cd src
 pnpm install --frozen-lockfile
 pnpm build
 # scriptc publishes its LLVM helper prebuilt; a source build makes one only from a local LLVM.
 case "$OS-$ARCH" in
-  Darwin-arm64) HELPER=darwin-arm64 SUM=55d3b8ffca6e8535649685582977081df03ffe6c3ca677fc5fd56b1d88efed1a ;;
-  Darwin-x64) HELPER=darwin-x64 SUM=44760e46ed1e2eebddddc2b0ef8ecb08acf804ef5cfbc9801bb9d5337593fee2 ;;
-  Linux-arm64) HELPER=linux-arm64-gnu SUM=44528c89053bd5b12d60ad3de56250b48fbbe7e592c1d4b32b86e49d67abbe05 ;;
-  Linux-x64) HELPER=linux-x64-gnu SUM=721d82c8eea896b7f92e4a91267e8d035d559281be3db89849e169ddd809fc87 ;;
-  Windows-x64) HELPER=win32-x64-msvc SUM=dfa5d4a770ff99a8e3e0b984e240f17e0e49ffccd5dc65cde027f36e13be72d5 ;;
+  Darwin-arm64) HELPER=darwin-arm64 SUM=a164203f20f1a2763e408c39ce44f3d56d085e19d2c576083db224a4a76a4ffa ;;
+  Darwin-x64) HELPER=darwin-x64 SUM=66a8f66a0f85272b6643ff4a0b01ebae96ed0581919435a6455aba8b8a6e1b89 ;;
+  Linux-arm64) HELPER=linux-arm64-gnu SUM=11353c74fba387fd53cdd6152f0f0fb568a0ded73b62932dd38ea3a888efdd25 ;;
+  Linux-x64) HELPER=linux-x64-gnu SUM=7ffc361d9758014912d227ba9851f4b3ed071292d31a9a2a4610ecbe41dcd27e ;;
+  Windows-x64) HELPER=win32-x64-msvc SUM=6c2ae0969c33438a52dbba147e84b2b17ff45d1d618d10e155c5df4c09e4c5e6 ;;
   *) echo "no scriptc LLVM helper for $(uname -sm)" >&2; exit 1 ;;
 esac
-# The published helper refuses ARM64 Windows, which patch 10 adds to its allowlist, so for it the helper is built from
+# The published helper refuses ARM64 Windows, which patch 08 adds to its allowlist, so for it the helper is built from
 # LLVM's development archive, about 1 GB, with Visual Studio's CMake. The archive goes once the helper is built.
 if [ "$OS" = Windows ] && [ -n "${TSCORE_WINDOWS_ARM64:-}" ]; then
   if [ ! -e packages/llvm-win32-x64-msvc/bin/allows-arm64 ]; then
@@ -136,15 +161,15 @@ elif [ ! -x "packages/llvm-$HELPER/bin/scriptc-llvm-codegen$EXE" ]; then
   fi
   tar -xzf helper.tgz -C "packages/llvm-$HELPER" --strip-components=1 package/bin && rm helper.tgz
 fi
+rm -f ../runtime
 case "$OS" in
-  Darwin) for pack in darwin-arm64 ios-arm64 ios-simulator-arm64; do node "packages/runtime-$pack/scripts/build.mjs"; done ;;
-  Linux) node "packages/runtime-linux-$ARCH-gnu/scripts/build.mjs" ;;
-  Windows) node packages/runtime-win32-x64-msvc/scripts/build.mjs ;;
+  Darwin) for target in darwin-arm64 ios-arm64 ios-simulator-arm64; do pack "$target"; done ;;
+  Linux) pack "linux-$ARCH-gnu" ;;
+  Windows) pack win32-x64-msvc ;;
 esac
-if [ -n "${TSCORE_WINDOWS_ARM64:-}" ]; then
-  SCRIPTC_BUILD_CROSS=1 node packages/runtime-win32-arm64-msvc/scripts/build.mjs
-fi
-if [ -n "${ANDROID_NDK_ROOT:-}" ]; then node packages/runtime-android-arm64/scripts/build.mjs; fi
+if [ -n "${TSCORE_WINDOWS_ARM64:-}" ]; then (export SCRIPTC_BUILD_CROSS=1 && pack win32-arm64-msvc); fi
+if [ -n "${ANDROID_NDK_ROOT:-}" ]; then pack android-arm64; fi
+echo "$RUNTIME" > ../runtime
 # The native compiler: scriptc compiled by itself, which builds about twice as fast as scriptc under node. It finds the
 # runtime packs of the other targets beside its own, and is optimized with the profile profile.sh collected. Its build
 # takes up to 14 GB of heap, past the 8 GB it took before the patches grew; without that memory, tscore runs scriptc

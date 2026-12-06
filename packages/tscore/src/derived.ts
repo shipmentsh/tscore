@@ -1,3 +1,4 @@
+import { CoreError } from "./host/errors.ts";
 import { log } from "./host/send.ts";
 import { encode, tracked, Watched, type Source } from "./state.ts";
 
@@ -18,6 +19,16 @@ export function whileOpening<T>(open: () => T): { value: T; made: (() => void)[]
     for (const stop of made) stop();
     throw error;
   }
+}
+
+/** Runs stop when the screen model that's opening is released, such as to end a watch it started. */
+export function onCleanup(stop: () => void): void {
+  if (opening === null)
+    throw new CoreError(
+      "invalid",
+      "onCleanup runs while a screen model opens, to stop with its screen",
+    );
+  opening.push(stop);
 }
 
 /** A value computed from others. It follows every state, input and derived it read last time, and changes when they do. */

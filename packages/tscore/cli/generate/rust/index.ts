@@ -1,7 +1,7 @@
 // Writes a core's Rust API for GTK 4: serde types, a GObject for the core and one per screen model whose properties
 // notify, async actions each with an ActionStatus, and a trait per native interface the app implements.
 import type { Model, Surface, TypeRef } from "../../surface/types.ts";
-import { budgetsOf, coreHolder, keptOf, type ApiOptions } from "../language.ts";
+import { budgetsOf, coreHolder, initialsOf, keptOf, type ApiOptions } from "../language.ts";
 import type { Copies } from "./members.ts";
 import { modelObject } from "./model.ts";
 import { args, comment, param, snake } from "./names.ts";
@@ -65,6 +65,10 @@ function initializer(surface: Surface, options: ApiOptions): string {
   const grants = options.grants.map((grant) => JSON.stringify(grant)).join(", ");
   const budgets = budgetsOf(surface).map(([fn, ms]) => `("${fn}", ${ms})`);
   const kept = keptOf(surface);
+  const initials = initialsOf(surface).map(
+    ([value, json]) =>
+      `        if let Ok(initial) = tscore::decode(${rawString(json)}) {\n            *core.imp().${snake(value.name)}.borrow_mut() = initial;\n        }\n`,
+  );
   const keptReads = kept.map(
     (value) =>
       `        if let Some(kept) = engine.kept("${value.name}") {\n            *core.imp().${snake(value.name)}.borrow_mut() = kept;\n        }\n`,
@@ -85,7 +89,7 @@ function initializer(surface: Surface, options: ApiOptions): string {
             set_panic_sink: ${name}_set_panic_sink,
         };
         let tscore::Started { engine, values, ${surface.natives.length ? "natives" : ".."} } = tscore::Engine::start("${name}", &[${grants}], handlers, library, &[${budgets.join(", ")}], &[${kept.map((value) => `"${value.name}"`).join(", ")}], ${dev(options)});
-${keptReads.join("")}        engine.follow(&core, values, Self::receive);
+${[...initials, ...keptReads].join("")}        engine.follow(&core, values, Self::receive);
 ${surface.natives.length ? serve(surface.natives) : ""}        let _ = core.imp().engine.set(engine);
         core
     }`;
@@ -104,4 +108,11 @@ function opener(model: Model): string {
   return `${comment(model.docs, "    ")}    pub fn ${snake(model.name)}(&self${model.params.map(param).join("")}) -> ${model.className} {
         ${model.className}::open(self.engine(), ${args(model.params)})
     }`;
+}
+
+/** A raw string literal with more #s than any "# run in the text, so nothing in it ends the literal. */
+function rawString(text: string): string {
+  const longest = Math.max(0, ...[...text.matchAll(/"(#+)/g)].map((run) => run[1]!.length));
+  const hashes = "#".repeat(longest + 1);
+  return `r${hashes}"${text}"${hashes}`;
 }

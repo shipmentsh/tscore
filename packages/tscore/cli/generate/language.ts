@@ -41,3 +41,23 @@ export const budgetsOf = (surface: Surface) =>
   surface.functions.flatMap((fn) => (fn.budget === null ? [] : [[fn.name, fn.budget] as const]));
 
 export const keptOf = (surface: Surface) => surface.states.filter((value) => value.keep);
+
+/** What an empty value of each type is as JSON, which the app's own values start at anyway. */
+const emptyJson: Partial<Record<TypeRef["kind"], string>> = {
+  string: '""',
+  number: "0",
+  int: "0",
+  boolean: "false",
+  array: "[]",
+  map: "{}",
+  optional: "null",
+};
+
+/** The core's states made with a literal other than their type's empty value, as [state, JSON]: the app starts with
+ * each before the core sends it, and before a kept value replaces it. */
+export const initialsOf = (surface: Surface) =>
+  surface.states.flatMap((value) =>
+    value.initial === undefined || value.initial === emptyJson[value.type.kind]
+      ? []
+      : [[value, value.initial] as const],
+  );

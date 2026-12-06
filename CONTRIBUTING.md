@@ -20,7 +20,7 @@ Node 24 or later, and bun to install:
 
 ```sh
 bun install                               # also builds the CLI into packages/tscore/dist
-node packages/tscore/cli/index.ts setup   # puts scriptc 0.5.0 with the patches into ~/.tscore, once
+node packages/tscore/cli/index.ts setup   # puts scriptc 0.5.1 with the patches into ~/.tscore, once
 ```
 
 `TSCORE_SCRIPTC` pointing at a scriptc build's `packages/cli/dist/main.js` overrides the install, for working on the patches.

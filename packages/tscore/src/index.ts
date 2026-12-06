@@ -5,7 +5,7 @@ import { ask } from "./host/requests.ts";
 import { serveBackground, serveSystem, type Calls } from "./host/serve.ts";
 import { Input, State } from "./state.ts";
 
-export { Derived } from "./derived.ts";
+export { Derived, onCleanup } from "./derived.ts";
 export { Events, Stream } from "./events.ts";
 export { expose } from "./expose.ts";
 export { CoreError } from "./host/errors.ts";

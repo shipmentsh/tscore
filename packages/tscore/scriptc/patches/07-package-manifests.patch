@@ -8,7 +8,7 @@ something else, as Node ignores it, and reads a manifest that is JSON but not an
 Meant to go upstream.
 
 diff --git a/packages/compiler/src/frontend/cjs-resolve.ts b/packages/compiler/src/frontend/cjs-resolve.ts
-index 483ddcd1..ee4ad37e 100644
+index 483ddcd172..ee4ad37ec6 100644
 --- a/packages/compiler/src/frontend/cjs-resolve.ts
 +++ b/packages/compiler/src/frontend/cjs-resolve.ts
 @@ -24,6 +24,7 @@ import {
@@ -41,7 +41,7 @@ index 483ddcd1..ee4ad37e 100644
      for (const field of ["exports", "imports"]) {
        const entry = data[field];
 diff --git a/packages/compiler/src/frontend/npm.ts b/packages/compiler/src/frontend/npm.ts
-index 414c31f6..5c6d1ed2 100644
+index 414c31f686..5c6d1ed272 100644
 --- a/packages/compiler/src/frontend/npm.ts
 +++ b/packages/compiler/src/frontend/npm.ts
 @@ -9,7 +9,7 @@ import {
@@ -90,7 +90,7 @@ index 414c31f6..5c6d1ed2 100644
      }
      return cached;
 diff --git a/packages/compiler/src/frontend/resolve.test.ts b/packages/compiler/src/frontend/resolve.test.ts
-index 8328a29e..239db268 100644
+index 8328a29e2b..239db268a2 100644
 --- a/packages/compiler/src/frontend/resolve.test.ts
 +++ b/packages/compiler/src/frontend/resolve.test.ts
 @@ -7,6 +7,8 @@ import {
@@ -151,7 +151,7 @@ index 8328a29e..239db268 100644
    const dir = await projectTree({
      // scriptc listed after default in each map: its branch still wins.
 diff --git a/packages/compiler/src/frontend/resolve.ts b/packages/compiler/src/frontend/resolve.ts
-index 92046c27..601362ee 100644
+index 3132aee435..ff7f07fd73 100644
 --- a/packages/compiler/src/frontend/resolve.ts
 +++ b/packages/compiler/src/frontend/resolve.ts
 @@ -89,6 +89,23 @@ interface PkgJson {

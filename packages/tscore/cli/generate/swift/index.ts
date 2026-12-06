@@ -1,12 +1,21 @@
 // Writes the Swift API for a core: its types, an @Observable class with its values and actions, a class per screen
 // model, and a protocol per native interface the app implements.
 import type { Model, Surface } from "../../surface/types.ts";
-import { budgetsOf, coreHolder, identifier, keptOf, type ApiOptions } from "../language.ts";
+import {
+  budgetsOf,
+  coreHolder,
+  identifier,
+  initialsOf,
+  keptOf,
+  valueType,
+  type ApiOptions,
+} from "../language.ts";
 import {
   action,
   actionClass,
   eventProperty,
   preview,
+  rawString,
   receiver,
   storage,
   valueProperty,
@@ -69,6 +78,10 @@ function initializer(surface: Surface, options: Options): string {
   );
   const budgets = budgetsOf(surface).map(([fn, ms]) => `"${fn}": ${ms}`);
   const kept = keptOf(surface);
+  const initials = initialsOf(surface).map(
+    ([value, json]) =>
+      `    ${storage(value)} = try! Engine.decode(${typeName(valueType(value.type))}.self, ${rawString(json)})`,
+  );
   const keptReads = kept.map(
     (value) =>
       `    if let kept = engine.kept("${value.name}", as: ${typeName(value.type)}.self) { ${storage(value)} = kept }`,
@@ -88,7 +101,7 @@ function initializer(surface: Surface, options: Options): string {
         setPanicSink: { ${c}_set_panic_sink($0, $1) }),
       budgets: [${budgets.join(", ") || ":"}],
       kept: ${JSON.stringify(kept.map((value) => value.name))}))
-${keptReads.join("\n")}
+${[...initials, ...keptReads].join("\n")}
 ${surface.natives.map(provide).join("\n")}
     engine.listen(0) { [weak self] kind, name, value, echo in self?.receive(kind, name, value, echo) }
 ${start(options)}

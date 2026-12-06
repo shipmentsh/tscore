@@ -31,6 +31,9 @@ export async function devCore(from: string, entry: string | undefined): Promise<
     logLevel: "silent",
     appType: "custom",
     server: { middlewareMode: true, hmr: false, watch: null },
+    // Packages compiled from their TypeScript are staged by their "scriptc" export, as the app bundles them.
+    resolve: { conditions: ["scriptc", "module", "import", "default"] },
+    ssr: { noExternal: true, resolve: { conditions: ["scriptc", "module", "import", "default"] } },
   });
   const { startNodeHost } = (await server.ssrLoadModule(
     join(sourceDir, "node.ts"),

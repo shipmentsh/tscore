@@ -21,7 +21,7 @@ private fun Engine.run(core: CoreLibrary, stop: CountDownLatch) {
     return stop.await()
   }
   while (true) {
-    when (val item = inbox.take()) {
+    when (val item: Inbound = inbox.take()) {
       is Inbound.FromCore -> item.lines.forEach { handle(it) }
       is Inbound.ToCore -> turn(core, item.message, item.budget)
       Inbound.Stop -> return

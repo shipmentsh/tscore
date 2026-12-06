@@ -114,7 +114,7 @@ ${sets.join("\n")}
 }
 
 /** A raw string literal with more #s than any "# run in the text, so nothing in it ends the literal. */
-function rawString(text: string): string {
+export function rawString(text: string): string {
   const longest = Math.max(0, ...[...text.matchAll(/"(#+)/g)].map((run) => run[1]!.length));
   const hashes = "#".repeat(Math.max(2, longest + 1));
   return `${hashes}"${text}"${hashes}`;

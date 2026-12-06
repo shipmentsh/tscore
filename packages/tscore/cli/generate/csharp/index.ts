@@ -1,7 +1,15 @@
 // Writes a core's C# API for WinUI 3 (or WPF): records, a class for the core and one per screen model whose properties
 // raise PropertyChanged on the UI thread, async methods each with an ActionStatus, and an interface per native interface.
 import type { Model, Surface } from "../../surface/types.ts";
-import { budgetsOf, coreHolder, identifier, keptOf, pascal, type ApiOptions } from "../language.ts";
+import {
+  budgetsOf,
+  coreHolder,
+  identifier,
+  initialsOf,
+  keptOf,
+  pascal,
+  type ApiOptions,
+} from "../language.ts";
 import { jsonContext } from "./json.ts";
 import { common, members } from "./members.ts";
 import { modelClass } from "./model.ts";
@@ -62,11 +70,15 @@ function initializer(surface: Surface, options: Options, json: string): string {
   const grants = options.grants.map((grant) => JSON.stringify(grant)).join(", ");
   const budgets = budgetsOf(surface).map(([fn, ms]) => `["${fn}"] = ${ms}`);
   const kept = keptOf(surface).map((value) => `"${value.name}"`);
+  const initials = initialsOf(surface).map(
+    ([value, json]) =>
+      `    Receive(Engine.ValueKind.State, "${value.name}", ${JSON.stringify(json)}, 0);\n`,
+  );
   return `  /// <summary>Starts the core on its own thread. Make one when the app starts, on the UI thread, and share it with every window.</summary>
   public ${options.className}(${[...natives, "Handlers? handlers = null"].join(", ")})
   {
     engine = new Engine("${name}", [${grants}], handlers ?? new Handlers(), new NativeCore("${name}", typeof(${options.className}).Assembly), new Dictionary<string, long> { ${budgets.join(", ")} }, [${kept.join(", ")}]);
-${surface.natives.map((native) => `${provide(native, json)}\n`).join("")}    engine.Listen(0, Receive);
+${initials.join("")}${surface.natives.map((native) => `${provide(native, json)}\n`).join("")}    engine.Listen(0, Receive);
 ${start(options)}
   }`;
 }

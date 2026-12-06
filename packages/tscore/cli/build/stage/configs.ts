@@ -1,4 +1,4 @@
-import { basename, join, relative, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 
 import { importPath, posix, sourceDir } from "../../files.ts";
 import type { ts } from "../../syntax.ts";
@@ -31,7 +31,7 @@ export function packageJson(name: string): string {
 
 /**
  * The stage's tsconfig.json: scriptc checks the core's types as it compiles it, with the strictness, libs and import paths
- * its own asks for. The stage keeps the core's folders, so each path is written from the project root.
+ * its own asks for. The stage keeps the core's folders, so each path inside the project is written from its root.
  */
 export function tsconfig(options: ts.CompilerOptions, root: string): string {
   const checks = Object.fromEntries(
@@ -43,7 +43,13 @@ export function tsconfig(options: ts.CompilerOptions, root: string): string {
     Object.fromEntries(
       Object.entries(options.paths).map(([pattern, targets]) => [
         pattern,
-        targets.map((target) => importPath(".", relative(root, resolve(from, target)))),
+        targets.map((target) => {
+          const path = relative(root, resolve(from, target));
+          // The stage holds the root's folders, so a path outside it stays where it is.
+          return path.startsWith("..") || isAbsolute(path)
+            ? posix(resolve(from, target))
+            : importPath(".", path);
+        }),
       ]),
     );
   const compilerOptions = {

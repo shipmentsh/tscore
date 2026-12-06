@@ -13,7 +13,8 @@ export type UnionCase = { tag: string; name: string; docs: string; fields: Field
 export type Named = Struct | Enum | Union;
 
 export type Calls = "latest" | "queue" | "parallel";
-export type Param = { name: string; type: TypeRef; optional: boolean };
+/** nullable: null is one of its values. Hosts send a missing value as null, which the core reads as undefined where it isn't. */
+export type Param = { name: string; type: TypeRef; optional: boolean; nullable: boolean };
 /** A call the app makes. calls is how repeated calls behave; budget is its turn budget in ms when it declared one; a replay one runs again after a dev reload. */
 export type Fn = {
   name: string;
@@ -24,7 +25,11 @@ export type Fn = {
   budget: number | null;
   replay?: true;
 };
-/** A state the core sets, an input the app sets too, or a value derived from others. sample is the JSON previews show, when the core gives one. */
+/**
+ * A state the core sets, an input the app sets too, or a value derived from others. sample is the JSON previews show,
+ * when the core gives one; initial is a state's own value as JSON, when it was made with a literal, which the app
+ * starts with before the core sends it.
+ */
 export type Value = {
   name: string;
   docs: string;
@@ -33,6 +38,7 @@ export type Value = {
   keep: boolean;
   private?: true;
   sample?: string;
+  initial?: string;
 };
 export type Stream = { name: string; docs: string; type: TypeRef };
 /** A screen model: the function that opens one, and what each has. */

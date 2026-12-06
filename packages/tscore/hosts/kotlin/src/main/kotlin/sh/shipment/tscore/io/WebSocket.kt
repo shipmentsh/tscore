@@ -25,7 +25,7 @@ internal class Socket(private val io: IO, private val id: Int) : WebSocketListen
   private class News(val type: String, val data: String? = null, val code: Int? = null, val reason: String? = null)
 
   fun close(code: Int, reason: String?) {
-    runCatching { web.close(code, reason) }
+    quietly { web.close(code, reason) }
     end(code, reason ?: "")
   }
 

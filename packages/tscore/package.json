@@ -78,13 +78,14 @@
     "prepack": "cp ../../README.md README.md"
   },
   "dependencies": {
-    "@scriptc/threads": "0.5.0",
+    "@scriptc/threads": "0.5.1",
     "@sqlite.org/sqlite-wasm": "3.54.1-build1",
     "tsc-ts": "0.1.5"
   },
   "devDependencies": {
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "jsdom": "31.0.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "vite-plus": "1.9.0"

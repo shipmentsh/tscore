@@ -1,5 +1,5 @@
 import { docsOf, hasTag, ts } from "../syntax.ts";
-import { callOptions, sampleOf } from "./literals.ts";
+import { callOptions, initialOf, sampleOf } from "./literals.ts";
 import { fail } from "./problems.ts";
 import { argumentOf, isTscore, type Reader } from "./reader.ts";
 import { typeRef } from "./type-ref.ts";
@@ -32,7 +32,8 @@ export function valueOf(
   const isPrivate = options.get("private") === "true";
   if (keep && isPrivate)
     fail(at, "surface-keep-private", `${name} is private, so it can't be kept`);
-  const sample = sampleOf(made);
+  const initial = role === "state" ? initialOf(reader, made) : undefined;
+  const sample = sampleOf(reader, made) ?? initial;
   return {
     name,
     docs: docsOf(symbol),
@@ -41,5 +42,6 @@ export function valueOf(
     keep,
     ...(isPrivate ? { private: true as const } : {}),
     ...(sample === undefined ? {} : { sample }),
+    ...(initial === undefined ? {} : { initial }),
   };
 }

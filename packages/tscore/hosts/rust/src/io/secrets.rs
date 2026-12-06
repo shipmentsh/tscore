@@ -21,7 +21,7 @@ impl Engine {
         on_main(move || {
             glib::spawn_future_local(async move {
                 let result = engine.keep_secret(&message.op, &name, message.value.as_deref().unwrap_or("")).await;
-                engine.settle_io(message.id, result);
+                engine.settle_io(message.id, result.map_err(described));
             });
         });
     }
@@ -40,6 +40,21 @@ impl Engine {
             _ => keyring.delete(&attributes).await.map(|_| "null".into()),
         }
     }
+}
+
+/// How a call failed: saying so when nothing on the session bus answers as the Secret Service.
+fn described(error: oo7::Error) -> String {
+    use oo7::dbus::{Error, ServiceError};
+    use oo7::zbus::{fdo, Error as Bus};
+    let no_service = match &error {
+        oo7::Error::DBus(Error::ZBus(bus) | Error::Service(ServiceError::ZBus(bus))) => match bus {
+            Bus::MethodError(name, ..) => name.as_str() == "org.freedesktop.DBus.Error.ServiceUnknown",
+            Bus::FDO(inner) => matches!(**inner, fdo::Error::ServiceUnknown(_)),
+            _ => false,
+        },
+        _ => false,
+    };
+    if no_service { "no Secret Service is running, such as GNOME Keyring or KWallet, so secrets can't be kept".into() } else { error.to_string() }
 }
 
 /// The Secret Service connection, made once on the main loop and kept once it works.

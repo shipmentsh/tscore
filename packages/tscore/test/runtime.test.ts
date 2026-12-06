@@ -8,7 +8,7 @@ import { loadProject } from "../cli/build/project.ts";
 import { stage } from "../cli/build/stage/index.ts";
 import { Stream } from "../src/events.ts";
 import { receive } from "../src/host/receive.ts";
-import { derived, expose, state, system } from "../src/index.ts";
+import { derived, expose, onCleanup, state, system } from "../src/index.ts";
 import { files, kv, sqlite } from "../src/native.ts";
 import {
   answerFetch,
@@ -172,6 +172,19 @@ test("a screen model that fails to open stops the derived values it made", async
   source.set(2);
   expect(runs).toBe(1);
   expect(host.failures).toEqual(["broken couldn't open: no model today"]);
+});
+
+test("a screen model's cleanups run when it's released, and onCleanup outside one throws", () => {
+  const ended: string[] = [];
+  expose.model("watching", () => {
+    onCleanup(() => ended.push("watch"));
+    return [];
+  });
+  const id = host.open("watching");
+  expect(ended).toEqual([]);
+  host.release(id);
+  expect(ended).toEqual(["watch"]);
+  expect(() => onCleanup(() => {})).toThrow("while a screen model opens");
 });
 
 test("a database closed in Node doesn't take another's handle", async () => {

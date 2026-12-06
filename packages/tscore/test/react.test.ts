@@ -2,8 +2,8 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { expect, test } from "vite-plus/test";
 
-import { derived, state } from "../src/index.ts";
-import { useValue } from "../src/react.ts";
+import { derived, onCleanup, state } from "../src/index.ts";
+import { useModel, useValue } from "../src/react.ts";
 
 test("subscribe runs after each change, until it's stopped", () => {
   const count = state(0);
@@ -25,4 +25,15 @@ test("useValue renders the value a state was made with on the server", () => {
   title.set("Eggs");
   const Title = () => createElement("p", null, useValue(title));
   expect(renderToString(createElement(Title))).toBe("<p>Milk</p>");
+});
+
+test("useModel on the server renders a model's first values and stops it", () => {
+  let stopped = false;
+  function greeting(name: string) {
+    onCleanup(() => (stopped = true));
+    return { text: derived(() => `Hi ${name}`) };
+  }
+  const Greeting = () => createElement("p", null, useValue(useModel(greeting, "Ada").text));
+  expect(renderToString(createElement(Greeting))).toBe("<p>Hi Ada</p>");
+  expect(stopped).toBe(true);
 });

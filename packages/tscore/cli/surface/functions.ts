@@ -41,12 +41,16 @@ export function paramsOf(reader: Reader, signature: ts.Signature, at: ts.Node): 
       (parameter.valueDeclaration.questionToken || parameter.valueDeclaration.initializer)
     );
     let type = reader.checker.getTypeOfSymbolAtLocation(parameter, declaration);
+    const nullable = (type.isUnionType() ? type.getTypes() : [type]).some(
+      (each) => each.flags & ts.TypeFlags.Null,
+    );
     if (optional) type = reader.checker.getNonNullableType(type) ?? type;
     const ref = typeRef(reader, type, declaration, hasTag(parameter, "int"));
     return {
       name: ts.symbolName(parameter),
       type: optional && ref.kind !== "optional" ? { kind: "optional" as const, of: ref } : ref,
       optional,
+      nullable,
     };
   });
 }

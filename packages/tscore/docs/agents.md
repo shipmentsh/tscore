@@ -17,7 +17,7 @@ From `tscore`:
 
 | Export                                       | Notes                                                                                                                                                                       |
 | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `state(initial, { keep, private, sample })`  | A value the UI observes, read with `.get()` and changed with `.set()`. `keep` saves it natively, so the first screen draws it before the core is ready. `private` hides it from `tscore state`. `sample` is the value previews show. |
+| `state(initial, { keep, private, sample })`  | A value the UI observes, read with `.get()` and changed with `.set()`. `keep` saves it natively, so the first screen draws it before the core is ready. `private` hides it from `tscore state`. `sample` is the value previews show, a literal or a const made of one. When `initial` is such a literal, the app starts with it before the core sends its first value, and previews show it when there's no `sample`. |
 | `input(initial, { sample })`                 | A value the UI sets, such as a text field. The UI's echoes never move the cursor.                                                                                          |
 | `derived(() => ..., { sample })`             | Recomputed when the values it read change. A derived that throws keeps its last value.                                                                                     |
 | `events<T>()`                                | `emit` in the core. The UI gets a stream of each event sent after it starts listening.                                                                                     |
@@ -34,12 +34,12 @@ From `tscore/native`, each on every platform, the web included:
 
 - `sqlite.open(path)` with `exec`, `run`, `get`, `all` and `close`. Values are strings, numbers, `null` and `Uint8Array` blobs. `db.onChange(listener)` runs the listener once per turn after writes to that database, the core's own and, on the web, other tabs', and returns a function that stops it: read again there, so every write updates the state that shows it.
 - `kv`, small strings with AsyncStorage's names: `getItem`, `setItem`, `removeItem`, `getMany`, `setMany`, `removeMany`, `getAllKeys`, `clear`.
-- `secrets` with `get`, `set` and `delete` (Keychain, Keystore, Credential Locker, Secret Service; on the web, encrypted under a key the page can't read out).
+- `secrets` with `get`, `set` and `delete` (Keychain, Keystore, Credential Locker, Secret Service; on the web, encrypted under a key the page can't read out). On Linux with no Secret Service running, such as GNOME Keyring or KWallet, each call fails saying so.
 - `files` with `read` (`Uint8Array`), `readText`, `write`, `list` and `delete`, at `app:/` paths.
 
 `fetch` sends and reads bytes too: a `Uint8Array` body, and `response.bytes()` or `arrayBuffer()`.
 
-A function exported that returns an object of states, inputs, events and functions is a screen model: the UI opens one per screen, and it's released with the screen.
+A function exported that returns an object of states, inputs, events and functions is a screen model: the UI opens one per screen, and it's released with the screen. Its derived values stop then; `onCleanup(stop)`, called while it opens, stops anything else it started, such as a watch.
 
 ### Grants
 
@@ -80,7 +80,7 @@ Swift calls are `async throws`, Kotlin's and C#'s throw `CoreError`, and Rust's 
 
 ## Web
 
-A page imports the core and reads it with `useValue` from `tscore/react`, in `"use client"` components; it calls the core's functions directly. `tscore/native` works there too: `kv` and `secrets` in IndexedDB, SQLite (`@sqlite.org/sqlite-wasm` on OPFS) and `files` in a worker that one tab owns and the others share; a transaction one tab begins holds its database until it ends, or until the tab closes, which rolls it back. `keep` saves values in `localStorage` once `tscore()` from `tscore/vite` is in the app's Vite plugins. Grants aren't checked on the web, where anything on the page can reach the same storage, and `fetch` needs CORS from the server it calls. During server rendering, storage waits for the browser, so the page renders each value's initial value. `secrets` are encrypted at rest but readable by any script on the page: keep sign-in in an HttpOnly cookie on the web.
+A page imports the core and reads it with `useValue` from `tscore/react`, in `"use client"` components; it calls the core's functions directly, and opens a screen model with `useModel(searchScreen, text)`, released when the component goes or its arguments change. `tscore/native` works there too: `kv` and `secrets` in IndexedDB, SQLite (`@sqlite.org/sqlite-wasm` on OPFS) and `files` in a worker that one tab owns and the others share; a transaction one tab begins holds its database until it ends, or until the tab closes, which rolls it back. `keep` saves values in `localStorage` once `tscore()` from `tscore/vite` is in the app's Vite plugins. Grants aren't checked on the web, where anything on the page can reach the same storage, and `fetch` needs CORS from the server it calls. During server rendering, storage waits for the browser, so the page renders each value's initial value. `secrets` are encrypted at rest but readable by any script on the page: keep sign-in in an HttpOnly cookie on the web.
 
 ## Testing
 

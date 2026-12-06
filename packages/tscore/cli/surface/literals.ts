@@ -61,16 +61,30 @@ export function callOptions(made: ts.Node | undefined, index: number): Map<strin
 }
 
 /** The sample a value was made with, as JSON: state(x, { sample: [...] }). It must be a literal, as previews read it without the core. */
-export function sampleOf(made: ts.Node | undefined): string | undefined {
+export function sampleOf(reader: Reader, made: ts.Node | undefined): string | undefined {
   const property = objectArgument(made, 1).find(
     (p) => isPropertyAssignment(p) && isIdentifier(p.name) && p.name.text === "sample",
   ) as ts.PropertyAssignment | undefined;
-  return property ? JSON.stringify(literal(property.initializer)) : undefined;
+  return property ? JSON.stringify(literal(reader, property.initializer, true)) : undefined;
 }
 
-function literal(node: ts.Expression): unknown {
+/** The value a state was made with, as JSON, when it's a literal: state(true), state([...]). */
+export function initialOf(reader: Reader, made: ts.Node | undefined): string | undefined {
+  const argument = isCallExpression(made) ? made.arguments.nodes[0] : undefined;
+  if (!argument) return undefined;
+  const value = literal(reader, argument, false);
+  return value === notLiteral ? undefined : JSON.stringify(value);
+}
+
+const notLiteral = Symbol("not a literal");
+
+/** The parts of a list or object, unless one isn't a literal. */
+const whole = (parts: unknown[]) => (parts.includes(notLiteral) ? notLiteral : parts);
+
+/** A literal's value, following a const's name to the literal it was made with. Strict, it fails at anything else. */
+function literal(reader: Reader, node: ts.Expression, strict: boolean): unknown {
   if (isParenthesizedExpression(node) || isAsExpression(node) || isSatisfiesExpression(node))
-    return literal(node.expression);
+    return literal(reader, node.expression, strict);
   if (isStringLiteral(node) || isNoSubstitutionTemplateLiteral(node)) return node.text;
   if (isNumericLiteral(node)) return Number(node.text);
   if (
@@ -83,21 +97,37 @@ function literal(node: ts.Expression): unknown {
   if (node.kind === ts.SyntaxKind.FalseKeyword) return false;
   if (node.kind === ts.SyntaxKind.NullKeyword || (isIdentifier(node) && node.text === "undefined"))
     return null;
-  if (isArrayLiteralExpression(node)) return node.elements.nodes.map(literal);
-  if (isObjectLiteralExpression(node))
-    return Object.fromEntries(node.properties.nodes.map(sampleField));
+  if (isIdentifier(node)) {
+    const declaration = reader.checker.getSymbolAtLocation(node)?.valueDeclaration;
+    if (
+      isVariableDeclaration(declaration) &&
+      declaration.initializer &&
+      (ts.getCombinedNodeFlags(declaration) & ts.NodeFlags.Const) !== 0
+    )
+      return literal(reader, declaration.initializer, strict);
+  }
+  if (isArrayLiteralExpression(node))
+    return whole(node.elements.nodes.map((element) => literal(reader, element, strict)));
+  if (isObjectLiteralExpression(node)) {
+    const fields = whole(node.properties.nodes.map((property) => field(reader, property, strict)));
+    return fields === notLiteral ? notLiteral : Object.fromEntries(fields as [string, unknown][]);
+  }
+  if (!strict) return notLiteral;
   return fail(
     node,
     "surface-sample",
-    "a sample is a literal (strings, numbers, booleans, null, lists and objects), so previews can show it without the core",
+    "a sample is a literal (strings, numbers, booleans, null, lists and objects), or a const made of one, so previews can show it without the core",
   );
 }
 
-function sampleField(property: ts.ObjectLiteralElementLike): [string, unknown] {
+function field(reader: Reader, property: ts.ObjectLiteralElementLike, strict: boolean): unknown {
   if (
     !isPropertyAssignment(property) ||
     !(isIdentifier(property.name) || isStringLiteral(property.name))
   )
-    return fail(property, "surface-sample", "write each field of a sample as name: value");
-  return [property.name.text, literal(property.initializer)];
+    return strict
+      ? fail(property, "surface-sample", "write each field of a sample as name: value")
+      : notLiteral;
+  const value = literal(reader, property.initializer, strict);
+  return value === notLiteral ? notLiteral : [property.name.text, value];
 }

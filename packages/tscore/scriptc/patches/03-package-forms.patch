@@ -16,7 +16,7 @@ JSDoc, which is trivia, as a text fact; cached forms are dropped when no load of
 
 diff --git a/packages/compiler/src/frontend/globals.test.ts b/packages/compiler/src/frontend/globals.test.ts
 new file mode 100644
-index 00000000..d64baf05
+index 0000000000..d64baf0598
 --- /dev/null
 +++ b/packages/compiler/src/frontend/globals.test.ts
 @@ -0,0 +1,274 @@
@@ -296,7 +296,7 @@ index 00000000..d64baf05
 +});
 diff --git a/packages/compiler/src/frontend/globals.ts b/packages/compiler/src/frontend/globals.ts
 new file mode 100644
-index 00000000..a342c4d8
+index 0000000000..a342c4d8dc
 --- /dev/null
 +++ b/packages/compiler/src/frontend/globals.ts
 @@ -0,0 +1,622 @@
@@ -923,7 +923,7 @@ index 00000000..a342c4d8
 +  );
 +}
 diff --git a/packages/compiler/src/frontend/input-tracker.ts b/packages/compiler/src/frontend/input-tracker.ts
-index 5f240c78..aacf8706 100644
+index 5f240c7885..aacf8706b7 100644
 --- a/packages/compiler/src/frontend/input-tracker.ts
 +++ b/packages/compiler/src/frontend/input-tracker.ts
 @@ -6,6 +6,7 @@ import { equivalentSourceEdit, type EquivalentSourceEdit } from "./token-equival
@@ -1001,7 +1001,7 @@ index 5f240c78..aacf8706 100644
      tracker?.rememberRead(path, null);
      record({ op: "read-error", path });
 diff --git a/packages/compiler/src/frontend/program-node.ts b/packages/compiler/src/frontend/program-node.ts
-index 1a843483..a5fd42f6 100644
+index 1a8434831b..a5fd42f6c4 100644
 --- a/packages/compiler/src/frontend/program-node.ts
 +++ b/packages/compiler/src/frontend/program-node.ts
 @@ -64,12 +64,12 @@ export function checkPreflightTs7(
@@ -1020,10 +1020,10 @@ index 1a843483..a5fd42f6 100644
        host.close();
      }
 diff --git a/packages/compiler/src/frontend/program.ts b/packages/compiler/src/frontend/program.ts
-index 9dfad152..faa1893e 100644
+index dcd4b7783b..7240793d3b 100644
 --- a/packages/compiler/src/frontend/program.ts
 +++ b/packages/compiler/src/frontend/program.ts
-@@ -206,6 +206,7 @@ import {
+@@ -209,6 +209,7 @@ import {
  } from "./decl-projection.js";
  import { importTypeIndexedAccessSources } from "./import-type-indexed-access.js";
  import { configureTypePatches, packageSourceText } from "./type-patches/layer.js";
@@ -1031,7 +1031,7 @@ index 9dfad152..faa1893e 100644
  import {
    isVoidInitializerFile,
    resetVoidInitializerCasts,
-@@ -2001,7 +2002,7 @@ function loadProgram7(
+@@ -2019,7 +2020,7 @@ function loadProgram7(
        ? (configuredPaths as Record<string, string[]>)
        : null,
    );
@@ -1040,7 +1040,7 @@ index 9dfad152..faa1893e 100644
    /** Whether the program type-checks against the bundled Node fallback
     * declarations. A config-less project plans them, but a dependency can
     * still pull the project's installed `@types/node` in (a
-@@ -2616,6 +2617,11 @@ export function loadProgram(
+@@ -2634,6 +2635,11 @@ export function loadProgram(
      }
      externalTypes.set(specifier, declarationPath);
    }
@@ -1052,7 +1052,7 @@ index 9dfad152..faa1893e 100644
    // Packages scriptc implements itself, and packages the project marks
    // never loaded (package-shims.ts), never compile their published
    // JavaScript, even when named. A registry entry's `sourceVersions`
-@@ -2916,6 +2922,7 @@ export function loadProgram(
+@@ -2934,6 +2940,7 @@ export function loadProgram(
              load.disposeAll();
            } finally {
              host.close();
@@ -1060,7 +1060,7 @@ index 9dfad152..faa1893e 100644
            }
          }
        },
-@@ -2924,6 +2931,7 @@ export function loadProgram(
+@@ -2942,6 +2949,7 @@ export function loadProgram(
      (authoredLoad as ReturnType<typeof loadProgram7> | null)?.disposeAll();
      (authoredHost as ts.Ts7Host | null)?.close();
      host.close();
@@ -1068,7 +1068,7 @@ index 9dfad152..faa1893e 100644
      throw error;
    }
  }
-@@ -8078,13 +8086,23 @@ function processModuleAliasImport7(spec: string, stmt: ts.ImportDeclaration): bo
+@@ -8131,13 +8139,23 @@ function processModuleAliasImport7(spec: string, stmt: ts.ImportDeclaration): bo
  export function checkPreflightTs7(
    entryPath: string,
    host: ts.Ts7Host,
@@ -1097,10 +1097,10 @@ index 9dfad152..faa1893e 100644
  }
  
 diff --git a/packages/compiler/src/frontend/resolve.ts b/packages/compiler/src/frontend/resolve.ts
-index 06a8ac19..92046c27 100644
+index 908d0036f6..3132aee435 100644
 --- a/packages/compiler/src/frontend/resolve.ts
 +++ b/packages/compiler/src/frontend/resolve.ts
-@@ -478,7 +478,7 @@ const JS_REQUIRE_CONDITIONS = new Set(["require", "default", SCRIPTC_CONDITION])
+@@ -492,7 +492,7 @@ const JS_REQUIRE_CONDITIONS = new Set(["require", "default", SCRIPTC_CONDITION])
  
  /** Node's ESM runtime conditions. Source-only workspace detection follows
   * the executable branch rather than the checker-only "types" branch. */

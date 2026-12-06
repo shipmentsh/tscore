@@ -7,10 +7,10 @@ another device. Where the compiler can't fork, as under node, the entry is writt
 fakes the fork to test both. Upstream candidate.
 
 diff --git a/packages/compiler/src/native/compiler.ts b/packages/compiler/src/native/compiler.ts
-index 0b6f0252..c68ab6ee 100644
+index 5f2913148d..cf17b274a4 100644
 --- a/packages/compiler/src/native/compiler.ts
 +++ b/packages/compiler/src/native/compiler.ts
-@@ -950,6 +950,7 @@ export class NativeCompiler {
+@@ -954,6 +954,7 @@ export class NativeCompiler {
      const toolchain = this.toolchain;
      let sourceTexts = new Map<string, string>();
      let stage: string | null = null;
@@ -18,7 +18,7 @@ index 0b6f0252..c68ab6ee 100644
      try {
        const loaded = loadLibraryProfile(resolve(options.profilePath));
        if (!loaded.ok) return { ok: false, diagnostics: loaded.diagnostics, sourceTexts };
-@@ -965,7 +966,7 @@ export class NativeCompiler {
+@@ -969,7 +970,7 @@ export class NativeCompiler {
          options.outPath ?? join(options.outDir, `${stem}${wasm ? ".wasm" : ".lib.a"}`),
        );
        const llvmPath = join(options.outDir, `${stem}.lib.ll`);
@@ -27,7 +27,7 @@ index 0b6f0252..c68ab6ee 100644
          profile,
          options,
          archivePath,
-@@ -974,7 +975,9 @@ export class NativeCompiler {
+@@ -978,7 +979,9 @@ export class NativeCompiler {
          this.cache,
          timing,
        );
@@ -38,7 +38,7 @@ index 0b6f0252..c68ab6ee 100644
        sourceTexts = new Map(prepared.sources);
        if (archivePath === profile.entry)
          throw new Error("output path must differ from the entry source");
-@@ -1048,7 +1051,13 @@ export class NativeCompiler {
+@@ -1052,7 +1055,13 @@ export class NativeCompiler {
          });
        }
        timing("native-archive");
@@ -53,7 +53,7 @@ index 0b6f0252..c68ab6ee 100644
        let irPath: string | undefined;
        if (options.emitIr) {
          irPath = join(options.outDir, `${stem}.lib.ir.json`);
-@@ -1109,6 +1118,7 @@ export class NativeCompiler {
+@@ -1113,6 +1122,7 @@ export class NativeCompiler {
        return failure(error, options.profilePath, sourceTexts);
      } finally {
        if (stage !== null) removeStagingDir(stage);
@@ -62,17 +62,18 @@ index 0b6f0252..c68ab6ee 100644
        timing("complete");
      }
 diff --git a/packages/compiler/src/native/prepare.test.ts b/packages/compiler/src/native/prepare.test.ts
-index 591ae232..988ac319 100644
+index 0859b46494..b645bbf493 100644
 --- a/packages/compiler/src/native/prepare.test.ts
 +++ b/packages/compiler/src/native/prepare.test.ts
-@@ -1,5 +1,6 @@
+@@ -1,6 +1,7 @@
  import {
+   chmodSync,
    cpSync,
 +  existsSync,
    mkdirSync,
    mkdtempSync,
    readdirSync,
-@@ -17,13 +18,15 @@ import {
+@@ -18,13 +19,15 @@ import {
    WASM32_WASI_TARGET,
  } from "../backend/targets.js";
  import { runFrontend, type FrontendFactory } from "../frontend/pipeline.js";
@@ -82,16 +83,16 @@ index 591ae232..988ac319 100644
  import { Ts7Api, ts7Executable } from "../frontend/ts7/rpc-api.js";
  import { deserializeModule } from "../ir/serialize.js";
 +import { loadLibraryProfile } from "../library/library-profile.js";
- import { libnodePackPackage } from "../node-islands/libnode-pack.js";
+ import { publishedLibnodePackPackage } from "../node-islands/libnode-pack.js";
  import { NativeCache, partsDigest } from "./cache.js";
 -import { prepareNativeExecutable } from "./prepare.js";
 +import { prepareNativeExecutable, prepareNativeLibrary } from "./prepare.js";
  import type { NativeToolchain } from "./toolchain.js";
  
  /** A prepared input with its LLVM parts joined: a cache hit reads the text
-@@ -1170,3 +1173,76 @@ test("a comment that names an exported enum in a file that did not runs the fron
-     changed: false,
-   });
+@@ -1209,3 +1212,76 @@ test("an observation whose cache root failed admission reports without storing",
+     stderr.mockRestore();
+   }
  });
 +
 +test("a library's cache entry is written by a forked process, which the build waits for", () => {
@@ -167,10 +168,10 @@ index 591ae232..988ac319 100644
 +  }
 +});
 diff --git a/packages/compiler/src/native/prepare.ts b/packages/compiler/src/native/prepare.ts
-index a57aa6ba..850c1648 100644
+index 591c42c5dc..7d8c98f00e 100644
 --- a/packages/compiler/src/native/prepare.ts
 +++ b/packages/compiler/src/native/prepare.ts
-@@ -715,6 +715,14 @@ export function prepareNativeExecutable(
+@@ -754,6 +754,14 @@ export function prepareNativeExecutable(
    return input;
  }
  
@@ -185,7 +186,7 @@ index a57aa6ba..850c1648 100644
  /** Library preparation also ends before the native optimizer starts. The
   * cached form contains emitted artifacts, source frames, and the sidecar. */
  export function prepareNativeLibrary(
-@@ -725,7 +733,7 @@ export function prepareNativeLibrary(
+@@ -764,7 +772,7 @@ export function prepareNativeLibrary(
    frontend: FrontendFactory,
    cache: NativeCache | null,
    timing: CompilationTiming = () => {},
@@ -194,7 +195,7 @@ index a57aa6ba..850c1648 100644
    const stem = basename(profile.entry).replace(/\.(ts|mts|cts|js|mjs|cjs)$/, "");
    const outputPaths = [
      archivePath,
-@@ -765,7 +773,7 @@ export function prepareNativeLibrary(
+@@ -804,7 +812,7 @@ export function prepareNativeLibrary(
        const cached = readFrontendCache(cache, key, exclusions);
        if (cached !== null && "input" in cached) {
          timing("frontend-cache-hit");
@@ -203,7 +204,7 @@ index a57aa6ba..850c1648 100644
        }
      } catch {
        key = null;
-@@ -820,10 +828,39 @@ export function prepareNativeLibrary(
+@@ -864,10 +872,39 @@ export function prepareNativeLibrary(
    timing("link-features");
    const probes = tracker.snapshot();
    const unpublished = cache === null || key === null ? null : unpublishable(probes, exclusions);

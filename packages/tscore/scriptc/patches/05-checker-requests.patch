@@ -9,7 +9,7 @@ the native-view pass batches the contextual types it asks for, and declaration t
 compares each declaration answer with the checker's own. Upstream candidate.
 
 diff --git a/packages/compiler/src/frontend/contract-types.ts b/packages/compiler/src/frontend/contract-types.ts
-index 957dd15e..effbf954 100644
+index 957dd15e56..effbf9549f 100644
 --- a/packages/compiler/src/frontend/contract-types.ts
 +++ b/packages/compiler/src/frontend/contract-types.ts
 @@ -122,29 +122,35 @@ type MarkerResolution =
@@ -98,10 +98,10 @@ index 957dd15e..effbf954 100644
          if (resolution.kind === "unresolved") {
            out.diagnostics.push(unresolvedMarker(node, resolution.name, resolution.module));
 diff --git a/packages/compiler/src/frontend/lowering/lowerer.ts b/packages/compiler/src/frontend/lowering/lowerer.ts
-index 79f45a0b..0c8f2bdc 100644
+index e76fbc1a2d..c7be386c34 100644
 --- a/packages/compiler/src/frontend/lowering/lowerer.ts
 +++ b/packages/compiler/src/frontend/lowering/lowerer.ts
-@@ -3107,8 +3107,7 @@ function jsArgumentsFunctionType(lowerer: Lowerer, t: ts.Type): IrType | null {
+@@ -3161,8 +3161,7 @@ function jsArgumentsFunctionType(lowerer: Lowerer, t: ts.Type): IrType | null {
    if (
      sigs.length !== 1 ||
      sigs[0]!.getTypeParameters().length !== 0 ||
@@ -111,7 +111,7 @@ index 79f45a0b..0c8f2bdc 100644
    )
      return null;
    const decl = sigs[0]!.declaration;
-@@ -3119,7 +3118,8 @@ function jsArgumentsFunctionType(lowerer: Lowerer, t: ts.Type): IrType | null {
+@@ -3173,7 +3172,8 @@ function jsArgumentsFunctionType(lowerer: Lowerer, t: ts.Type): IrType | null {
        ts.isFunctionExpression(decl) ||
        ts.isArrowFunction(decl)
      ) ||
@@ -121,7 +121,7 @@ index 79f45a0b..0c8f2bdc 100644
    )
      return null;
    const hasRest = decl.parameters.nodes.some((p) => p.dotDotDotToken !== undefined);
-@@ -13934,6 +13934,22 @@ export class Lowerer {
+@@ -14477,6 +14477,22 @@ export class Lowerer {
          if (from === null) keys.add("*");
          else collect(mapped(from));
        };
@@ -144,7 +144,7 @@ index 79f45a0b..0c8f2bdc 100644
        const visit = (node: ts.Node): void => {
          if (ts.isAsExpression(node) || ts.isTypeAssertion(node))
            flow(node.expression, typeOrNull(node));
-@@ -13942,28 +13958,20 @@ export class Lowerer {
+@@ -14485,28 +14501,20 @@ export class Lowerer {
          else if (initializedBinding(node)) flow(node.initializer!, typeOrNull(node.name ?? node));
          else if (ts.isBinaryExpression(node) && assignmentOperators.has(node.operatorToken.kind))
            flow(node.right, typeOrNull(node.left));
@@ -185,10 +185,10 @@ index 79f45a0b..0c8f2bdc 100644
          ts.walkPreorder(sf, (node) => {
            // A checker panic hides this conversion: any array.
 diff --git a/packages/compiler/src/frontend/program.ts b/packages/compiler/src/frontend/program.ts
-index faa1893e..12b7478a 100644
+index 7240793d3b..9f47ed9c31 100644
 --- a/packages/compiler/src/frontend/program.ts
 +++ b/packages/compiler/src/frontend/program.ts
-@@ -1085,9 +1085,10 @@ function externalTypeFileClosure7(
+@@ -1093,9 +1093,10 @@ function externalTypeFileClosure7(
   * as a root. */
  function declarationTwinRoots7(program: ts.Program): string[] {
    const roots: string[] = [];
@@ -203,7 +203,7 @@ index faa1893e..12b7478a 100644
    }
    return roots;
 diff --git a/packages/compiler/src/frontend/ts7/checker.test.ts b/packages/compiler/src/frontend/ts7/checker.test.ts
-index 7b4d75b5..759c2a2c 100644
+index 7b4d75b50b..759c2a2ce9 100644
 --- a/packages/compiler/src/frontend/ts7/checker.test.ts
 +++ b/packages/compiler/src/frontend/ts7/checker.test.ts
 @@ -10,7 +10,7 @@ import { ts7Executable } from "./rpc-api.js";
@@ -350,7 +350,7 @@ index 7b4d75b5..759c2a2c 100644
 +    }
 +  });
 diff --git a/packages/compiler/src/frontend/ts7/checker.ts b/packages/compiler/src/frontend/ts7/checker.ts
-index 879e2ee0..76ca4824 100644
+index 879e2ee061..76ca48243c 100644
 --- a/packages/compiler/src/frontend/ts7/checker.ts
 +++ b/packages/compiler/src/frontend/ts7/checker.ts
 @@ -28,10 +28,13 @@ import { ABSENT, CheckerCache } from "./checker-cache.js";
@@ -560,7 +560,7 @@ index 879e2ee0..76ca4824 100644
      }
      return answer;
 diff --git a/packages/compiler/src/frontend/ts7/semantic-model.ts b/packages/compiler/src/frontend/ts7/semantic-model.ts
-index 891722e4..6b2ecadb 100644
+index 891722e46f..6b2ecadb0a 100644
 --- a/packages/compiler/src/frontend/ts7/semantic-model.ts
 +++ b/packages/compiler/src/frontend/ts7/semantic-model.ts
 @@ -995,6 +995,10 @@ export class SemanticType {
@@ -575,7 +575,7 @@ index 891722e4..6b2ecadb 100644
     * changes nothing or its members are unreadable too. */
    private widenedConstituents(): SemanticType[] | undefined {
 diff --git a/packages/compiler/src/frontend/type-mapper.test.ts b/packages/compiler/src/frontend/type-mapper.test.ts
-index b3dc6552..f0af7b8a 100644
+index b3dc6552ee..f0af7b8ab3 100644
 --- a/packages/compiler/src/frontend/type-mapper.test.ts
 +++ b/packages/compiler/src/frontend/type-mapper.test.ts
 @@ -1,3 +1,6 @@
@@ -684,7 +684,7 @@ index b3dc6552..f0af7b8a 100644
 +  }
 +});
 diff --git a/packages/compiler/src/frontend/type-mapper.ts b/packages/compiler/src/frontend/type-mapper.ts
-index 9c02948d..8f4baa0b 100644
+index 4fa015f900..9278eb2202 100644
 --- a/packages/compiler/src/frontend/type-mapper.ts
 +++ b/packages/compiler/src/frontend/type-mapper.ts
 @@ -3644,6 +3644,41 @@ function isFetchHeadersUnion(type: ts.Type, ctx: Pick<TypeMapperCtx, "isStdlibFi
@@ -745,7 +745,7 @@ index 9c02948d..8f4baa0b 100644
    // The lib's BOXED wrapper interfaces used as TYPES (`const n: Number =
    // 5`): every value such a slot can hold IS the primitive — `new
 diff --git a/packages/compiler/src/program-facts.ts b/packages/compiler/src/program-facts.ts
-index 243ef47d..bc74785d 100644
+index 3965af1975..8deaaa1b06 100644
 --- a/packages/compiler/src/program-facts.ts
 +++ b/packages/compiler/src/program-facts.ts
 @@ -1144,12 +1144,6 @@ export const PROGRAM_SCANS: readonly ProgramScan[] = [

@@ -1,7 +1,14 @@
 // Writes the Kotlin API for a core: its types, a class with its values and actions, a class per screen model, and an
 // interface per native interface the app implements.
 import type { Model, Surface } from "../../surface/types.ts";
-import { budgetsOf, coreHolder, identifier, keptOf, type ApiOptions } from "../language.ts";
+import {
+  budgetsOf,
+  coreHolder,
+  identifier,
+  initialsOf,
+  keptOf,
+  type ApiOptions,
+} from "../language.ts";
 import {
   action,
   actionProperty,
@@ -87,13 +94,17 @@ function initializer(surface: Surface, options: Options): string {
   const budgets = budgetsOf(surface).map(([fn, ms]) => `"${fn}" to ${ms}L`);
   const kept = keptOf(surface);
   const engine = `Engine("${options.name}", listOf(${grants}), handlers, ${options.className}Native, mapOf(${budgets.join(", ")}), listOf(${kept.map((value) => `"${value.name}"`).join(", ")}))`;
+  const initials = initialsOf(surface).map(
+    ([value, json]) =>
+      `    _${value.name}.value = Engine.decode(${JSON.stringify(json).replaceAll("$", "\\$")})`,
+  );
   const keptReads = kept.map(
     (value) =>
       `    engine.keptValue("${value.name}")?.let { kept -> runCatching { _${value.name}.value = Engine.decode(kept) } }`,
   );
   return `  /** Starts the core on its own thread. Make one per process, in your Application; calls made before it's ready wait for it. */
   constructor(${params.join(", ")}) : this(${engine}) {
-${keptReads.join("\n")}
+${[...initials, ...keptReads].join("\n")}
 ${surface.natives.map(provide).join("\n")}${dev(options)}
     engine.start(::receive)
   }`;

@@ -1,11 +1,11 @@
-Our Windows ARM64 target (vercel-labs/scriptc#4859, open), which 0.5.0 lacks: windows-arm64-msvc cross-compiles from x64
+Our Windows ARM64 target (vercel-labs/scriptc#4859, open), which 0.5.1 lacks: windows-arm64-msvc cross-compiles from x64
 Windows as windows-x64-msvc does, with the LLVM helper allowing aarch64-pc-windows-msvc and a
 runtime-win32-arm64-msvc pack built with Zig, without Node islands. The published helper refuses that triple, so setup
 builds the helper from LLVM when it builds the ARM64 pack. Drop this patch, and that helper build, on a scriptc release
 that has #4859.
 
 diff --git a/docs/content/docs/platforms.mdx b/docs/content/docs/platforms.mdx
-index 5be63b77cd..ea6cbb2de6 100644
+index b88e2c4645..ceaca0aed0 100644
 --- a/docs/content/docs/platforms.mdx
 +++ b/docs/content/docs/platforms.mdx
 @@ -16,7 +16,7 @@ The compiler runs on:
@@ -59,10 +59,10 @@ index 5be63b77cd..ea6cbb2de6 100644
 -Runtime packs differ in the native code they carry, and a program that needs a capability its pack omits fails the build with `SC3002`. The one difference in the supported targets is `Intl`.
 +Runtime packs differ in the native code they carry, and a program that needs a capability its pack omits fails the build with `SC3002`. The differences in the supported targets are `Intl` and, for `aarch64-windows-gnu`, calls into Node.js.
  
- `Intl` is implemented over ICU, which is C++: each pack would have to build the ICU archive with Zig's C++ driver for its own platform, and only the `linux-x64-gnu` pack does. The `intl.` fast paths that need no ICU — `NumberFormat` for `en-US` without options and the grapheme segmenter that string width and length use — work in every pack. Everything else under `Intl` is ICU-backed.
+ `Intl` is implemented over ICU. The `linux-x64-gnu` pack builds ICU into the pack. The arm64 macOS pack links no ICU at all: macOS ships libicucore, the same ICU 78 C API under plain names, so the runtime opens it and calls through resolved entry points. Both packs install `icudt78l.dat` beside an executable that uses `Intl`: on Linux the pack's ICU reads it, and on macOS the runtime installs it over the library's own data (macOS carries an older data release), so a macOS binary prints what the Linux one prints. A macOS whose library is a different ICU major version, or an executable whose data file is missing, gets a named error instead of another release's formats. The `intl.` fast paths that need no ICU — `NumberFormat` for `en-US` without options and the grapheme segmenter that string width and length use — work in every pack. Everything else under `Intl` is ICU-backed.
  
 @@ -152,12 +166,15 @@ Runtime packs differ in the native code they carry, and a program that needs a c
- | `arm64-apple-macosx14.0.0` | `@scriptc/runtime-darwin-arm64` | No |
+ | `arm64-apple-macosx14.0.0` | `@scriptc/runtime-darwin-arm64` | Yes |
  | `x86_64-apple-macosx14.0.0` | `@scriptc/runtime-darwin-x64` | No |
  | `x86_64-windows-gnu` | `@scriptc/runtime-win32-x64-msvc` | No |
 +| `aarch64-windows-gnu` | `@scriptc/runtime-win32-arm64-msvc` | No |
@@ -70,14 +70,14 @@ index 5be63b77cd..ea6cbb2de6 100644
  | `aarch64-apple-ios`, `aarch64-apple-ios-simulator` | `@scriptc/runtime-ios-arm64`, `@scriptc/runtime-ios-simulator-arm64` | No (library mode) |
  | `aarch64-linux-android` | `@scriptc/runtime-android-arm64` | No (library mode) |
  
- A program for any other target that reaches ICU-backed `Intl` — directly, or through a dependency's own import graph — fails with an `SC3002` that names the target and says that only the `linux-x64-gnu` pack provides `Intl`. The error points at the import whose path reached the call, which is not necessarily where the call itself sits; `scriptc coverage` lists the `Intl` members the program reaches when you need to find it. Removing the `Intl` use from the program's graph (or the dependency that reaches it) is the only way to build it for those targets today.
+ A program for a target without ICU-backed `Intl` — every pack but `linux-x64-gnu` and `darwin-arm64` — that reaches it, directly or through a dependency's own import graph, fails with an `SC3002` that names the target and says which packs provide `Intl`. Windows keeps that refusal on purpose: its system `icu.dll` is ICU 72, several releases behind the ICU that Node bundles, so a binary there would print different output rather than Node's. The error points at the import whose path reached the call, which is not necessarily where the call itself sits; `scriptc coverage` lists the `Intl` members the program reaches when you need to find it. Removing the `Intl` use from the program's graph (or the dependency that reaches it) is the only way to build it for those targets today.
  
 +The `@scriptc/runtime-win32-arm64-msvc` pack carries no Node islands: they switch to Node.js's stack with x86_64 code. A program that calls into Node.js with `@scriptc/node` fails to build for `aarch64-windows-gnu` with an `SC3002` that names the target; build it for `x86_64-windows-gnu` instead.
 +
  ## Summary
  
  <table>
-@@ -184,6 +201,11 @@ A program for any other target that reaches ICU-backed `Intl` — directly, or t
+@@ -184,6 +201,11 @@ A program for a target without ICU-backed `Intl` — every pack but `linux-x64-g
        <td>Build on Windows, or <code>SCRIPTC_TARGET=x86_64-windows-gnu</code></td>
        <td>Servers, TLS, <code>fetch</code>, and <code>child_process</code>. Links with zig's Windows sysroot.</td>
      </tr>
@@ -192,7 +192,7 @@ index 81b0071777..35a90ef01b 100644
 +  }, 300_000);
 +});
 diff --git a/packages/compiler/package.json b/packages/compiler/package.json
-index 5cdcb000ef..75d1979e5c 100644
+index 89327a6111..cb3a14c9b4 100644
 --- a/packages/compiler/package.json
 +++ b/packages/compiler/package.json
 @@ -62,6 +62,7 @@
@@ -204,10 +204,10 @@ index 5cdcb000ef..75d1979e5c 100644
      "@scriptc/runtime-ios-arm64": "workspace:*",
      "@scriptc/runtime-ios-simulator-arm64": "workspace:*",
 diff --git a/packages/compiler/src/backend/runtime-pack-core.ts b/packages/compiler/src/backend/runtime-pack-core.ts
-index 2c6e56555e..d01d1a571d 100644
+index 819910d5ba..4fc59026cf 100644
 --- a/packages/compiler/src/backend/runtime-pack-core.ts
 +++ b/packages/compiler/src/backend/runtime-pack-core.ts
-@@ -634,6 +634,25 @@ export function selectedRuntimeUnits(
+@@ -635,6 +635,25 @@ export function selectedRuntimeUnits(
      .map((unit) => ({ source: unit.source, variant: selectVariant(unit, features) }));
  }
  
@@ -235,7 +235,7 @@ index 2c6e56555e..d01d1a571d 100644
  export function selectRuntimePackArtifacts(
 @@ -667,6 +686,10 @@ export function selectRuntimePackArtifacts(
        "unsupported",
-       `ICU is C++, and only the linux-x64-gnu pack builds it. Intl is reached here through the import graph (possibly a dependency's), not necessarily at this site: build for x86_64-linux-gnu with @scriptc/runtime-linux-x64-gnu, or remove the Intl use from the program's graph. scriptc coverage lists the Intl members a program reaches.`,
+       `Intl needs an ICU the pack can reach: linux-x64-gnu builds it into the pack, macos-arm64 uses the one macOS ships with the pack's own data file. Windows' system ICU is an older release than Node's, so Intl there stays a refusal. Intl is reached here through the import graph (possibly a dependency's), not necessarily at this site: build for x86_64-linux-gnu or arm64-macos with the matching runtime package, or remove the Intl use from the program's graph. scriptc coverage lists the Intl members a program reaches.`,
      );
 +  if (features.nodeIsland === true) {
 +    const refusal = nodeIslandRefusal(manifest, selectedFlavor);
@@ -273,7 +273,7 @@ index 5000fdce2c..d5c27f734d 100644
    LINUX_ARM64_MUSL_TARGET,
  ])("worker objects require matching thread-state variants for $name", async (target) => {
 diff --git a/packages/compiler/src/backend/runtime-pack.test.ts b/packages/compiler/src/backend/runtime-pack.test.ts
-index 9aded8ad57..bf9105ba0c 100644
+index 1009fe4c05..4a6fde71cc 100644
 --- a/packages/compiler/src/backend/runtime-pack.test.ts
 +++ b/packages/compiler/src/backend/runtime-pack.test.ts
 @@ -29,6 +29,7 @@ import {
@@ -288,21 +288,21 @@ index 9aded8ad57..bf9105ba0c 100644
  
  async function fixture(
    target: NativeTargetSpec = MACOS_ARM64_TARGET,
--  options: { icu?: boolean } = {},
-+  options: { icu?: boolean; island?: boolean } = {},
+-  options: { icu?: boolean; systemIcu?: boolean } = {},
++  options: { icu?: boolean; systemIcu?: boolean; island?: boolean } = {},
  ) {
    const root = await mkdtemp(join(tmpdir(), "scriptc-runtime-pack-unit-"));
    const packagePath = join(root, "package.json");
-@@ -71,6 +72,7 @@ async function fixture(
-   const regex = await artifact("artifacts/regex.a", "regex");
-   const zlib = await artifact("artifacts/zlib.a", "zlib");
-   const intl = options.icu === true ? await artifact("artifacts/intl.o", "intl") : null;
+@@ -80,6 +81,7 @@ async function fixture(
+     options.systemIcu === true ? await artifact("artifacts/intlSystem.o", "intlSystem") : null;
+   const icuData =
+     options.systemIcu === true ? await artifact("artifacts/icu/icudt78l.dat", "icudt78l") : null;
 +  const island = options.island === true ? await artifact("artifacts/island.o", "island") : null;
    await writeFile(join(root, "license.txt"), "license");
    const units = [
      {
-@@ -107,6 +109,15 @@ async function fixture(
-             variants: [{ id: "default", when: {}, defines: [], ...intl }],
+@@ -125,6 +127,15 @@ async function fixture(
+             variants: [{ id: "default", when: {}, defines: [], ...intlSystem }],
            },
          ]),
 +    ...(island === null
@@ -317,8 +317,8 @@ index 9aded8ad57..bf9105ba0c 100644
    ];
    const manifest: RuntimePackManifest = {
      schema: "scriptc.runtime-pack.v1",
-@@ -1181,3 +1192,22 @@ describe("runtime pack Intl capability", () => {
-     );
+@@ -1217,3 +1228,22 @@ describe("runtime pack Intl capability", () => {
+     expect(plain.data).toEqual([]);
    });
  });
 +
@@ -593,10 +593,10 @@ index 51be80095f..fee806ab8a 100644
      const recorded = libnodeRecordFor(target, libnode, outPath, process.env, projectDir);
      if (typeof recorded === "string")
 diff --git a/packages/compiler/src/index.ts b/packages/compiler/src/index.ts
-index 23175638c8..2afd519113 100644
+index 39431c1805..b7eec2a078 100644
 --- a/packages/compiler/src/index.ts
 +++ b/packages/compiler/src/index.ts
-@@ -143,6 +143,7 @@ import { windowsSubsystemLinkerArgs, type WindowsSubsystem } from "./backend/tar
+@@ -145,6 +145,7 @@ import { windowsSubsystemLinkerArgs, type WindowsSubsystem } from "./backend/tar
  import { createNativeLinkInfo } from "./backend/native-link-info.js";
  import {
    RuntimePackError,
@@ -604,7 +604,7 @@ index 23175638c8..2afd519113 100644
    loadRuntimePack,
    type RuntimePackSelection,
  } from "./backend/runtime-pack.js";
-@@ -1335,6 +1336,10 @@ async function prepareExecutableInput(
+@@ -1362,6 +1363,10 @@ async function prepareExecutableInput(
      outPath: opts.outPath,
      libnode: opts.libnode,
      target: () => libnodeTarget(process.env),
@@ -616,10 +616,10 @@ index 23175638c8..2afd519113 100644
    });
    if (!islands.ok) return { ok: false, diagnostics: [islands.diagnostic], sourceTexts };
 diff --git a/packages/compiler/src/native/prepare.ts b/packages/compiler/src/native/prepare.ts
-index fb9f1ec951..36b7c2c4e0 100644
+index 7d8c98f00e..82ef6e8daa 100644
 --- a/packages/compiler/src/native/prepare.ts
 +++ b/packages/compiler/src/native/prepare.ts
-@@ -612,6 +612,7 @@ export function prepareNativeExecutable(
+@@ -628,6 +628,7 @@ export function prepareNativeExecutable(
        outPath: options.outPath,
        libnode: options.libnode,
        target: () => toolchain.target.name,
@@ -628,7 +628,7 @@ index fb9f1ec951..36b7c2c4e0 100644
      });
      if (!islands.ok) {
 diff --git a/packages/compiler/test/node-island-pack-hint.test.ts b/packages/compiler/test/node-island-pack-hint.test.ts
-index d09ccdc95f..141c668f25 100644
+index d2c43fb057..e06f46640b 100644
 --- a/packages/compiler/test/node-island-pack-hint.test.ts
 +++ b/packages/compiler/test/node-island-pack-hint.test.ts
 @@ -1,4 +1,4 @@
@@ -637,7 +637,7 @@ index d09ccdc95f..141c668f25 100644
  import { join } from "node:path";
  import { expect, test } from "vitest";
  import { compile } from "../src/index.js";
-@@ -36,3 +36,42 @@ test("SC8005 points at the use and at the install line for this host", async ()
+@@ -39,3 +39,42 @@ test("SC8005 points at the use and at the install line for this host", async ()
    if (pack === null) expect(diag?.hint).toContain("packages/libnode-common/build-pack.mjs");
    else expect(diag?.hint).toContain(`npm i ${pack}@`);
  });
@@ -682,13 +682,13 @@ index d09ccdc95f..141c668f25 100644
 +);
 diff --git a/packages/runtime-win32-arm64-msvc/package.json b/packages/runtime-win32-arm64-msvc/package.json
 new file mode 100644
-index 0000000000..e3dd1c8f99
+index 0000000000..f885719531
 --- /dev/null
 +++ b/packages/runtime-win32-arm64-msvc/package.json
 @@ -0,0 +1,24 @@
 +{
 +  "name": "@scriptc/runtime-win32-arm64-msvc",
-+  "version": "0.5.0",
++  "version": "0.5.1",
 +  "description": "Precompiled scriptc runtime pack for Windows ARM64 MSVC",
 +  "license": "Apache-2.0",
 +  "homepage": "https://scriptc.dev",
@@ -780,7 +780,7 @@ index 0000000000..6f131be983
 +process.env.SCRIPTC_RUNTIME_PACK_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 +await import("../../runtime-pack-common/scripts/verify.mjs");
 diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
-index 56cda66f94..60fbfc2bd6 100644
+index 5f000aa7b7..2525a062e4 100644
 --- a/pnpm-lock.yaml
 +++ b/pnpm-lock.yaml
 @@ -235,6 +235,9 @@ importers:
@@ -793,7 +793,7 @@ index 56cda66f94..60fbfc2bd6 100644
        '@scriptc/runtime-win32-x64-msvc':
          specifier: workspace:*
          version: link:../runtime-win32-x64-msvc
-@@ -295,6 +298,8 @@ importers:
+@@ -297,6 +300,8 @@ importers:
  
    packages/runtime-wasm32-wasi: {}
  
@@ -815,7 +815,7 @@ index 337d3c6203..2ee6b1afcc 100644
    "llvm-darwin-arm64",
    "llvm-darwin-x64",
 diff --git a/scripts/sync-versions.mjs b/scripts/sync-versions.mjs
-index 3f564b15e5..433ce0df1a 100644
+index 73db66fcc3..9599bb680f 100644
 --- a/scripts/sync-versions.mjs
 +++ b/scripts/sync-versions.mjs
 @@ -25,6 +25,7 @@ for (const pkg of [

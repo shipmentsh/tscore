@@ -209,6 +209,7 @@
 				);
 				MARKETING_VERSION = 0.1;
 				"ARCHS[sdk=macosx*]" = arm64;
+				"ARCHS[sdk=iphonesimulator*]" = arm64;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_INCOMING_NETWORK_CONNECTIONS = YES;
 				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
@@ -242,6 +243,7 @@
 				);
 				MARKETING_VERSION = 0.1;
 				"ARCHS[sdk=macosx*]" = arm64;
+				"ARCHS[sdk=iphonesimulator*]" = arm64;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
 				ENABLE_HARDENED_RUNTIME = YES;

@@ -81,14 +81,17 @@ test("the stage's tsconfig keeps the core's libs and import paths, written from 
       {
         strict: true,
         lib: ["lib.es2022.d.ts", "lib.dom.d.ts"],
-        paths: { "@lib/*": ["./src/lib/*"] },
+        paths: { "@lib/*": ["./src/lib/*"], uqr: ["../../events/node_modules/uqr"] },
         pathsBasePath: "/work/app/config",
       } as Parameters<typeof tsconfig>[0],
       "/work/app",
     ),
   ) as { compilerOptions: { lib: string[]; paths: Record<string, string[]> } };
   expect(written.compilerOptions.lib).toEqual(["es2022", "dom"]);
-  expect(written.compilerOptions.paths).toEqual({ "@lib/*": ["./config/src/lib/*"] });
+  expect(written.compilerOptions.paths).toEqual({
+    "@lib/*": ["./config/src/lib/*"],
+    uqr: ["/work/events/node_modules/uqr"],
+  });
 });
 
 test("a core file outside the project's folder is refused, not left out", () => {

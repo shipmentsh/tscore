@@ -13,7 +13,7 @@ gone. On a 34 MB core an edit's objects take about 0.3 s instead of 2.9 s. The n
 same. Upstream candidate.
 
 diff --git a/packages/compiler/src/backend/library-pack.ts b/packages/compiler/src/backend/library-pack.ts
-index a7ecef8e..e437e395 100644
+index 164790e384..79ebaf1b29 100644
 --- a/packages/compiler/src/backend/library-pack.ts
 +++ b/packages/compiler/src/backend/library-pack.ts
 @@ -5,6 +5,7 @@ import { basename, dirname, join } from "node:path";
@@ -24,7 +24,7 @@ index a7ecef8e..e437e395 100644
  import { linkNativeExecutable } from "./linker.js";
  import type { NativeLinkFeatures } from "./native-link-info.js";
  import { withRequiredLinkFeatures } from "./native-link-info-core.js";
-@@ -166,53 +167,31 @@ export async function compilePackedLibrary(
+@@ -175,53 +176,31 @@ export async function compilePackedLibrary(
        };
        const archiver = isZigDriver(driver) ? [driver.argv[0]!, "ar"] : ["ar"];
        const stem = basename(options.cPath).replace(/\.ll$/, "");
@@ -103,7 +103,7 @@ index a7ecef8e..e437e395 100644
        for (const [index, archive] of selection.archives.entries()) {
          const input = stage.replacements.get(archive)!;
 diff --git a/packages/compiler/src/backend/llvm/split.test.ts b/packages/compiler/src/backend/llvm/split.test.ts
-index 01cdbd0e..c9b375b8 100644
+index 01cdbd0e62..c9b375b81c 100644
 --- a/packages/compiler/src/backend/llvm/split.test.ts
 +++ b/packages/compiler/src/backend/llvm/split.test.ts
 @@ -3,7 +3,7 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
@@ -136,7 +136,7 @@ index 01cdbd0e..c9b375b8 100644
  
  test("every shard compiles and its merged object exposes only canonical public definitions", async () => {
 diff --git a/packages/compiler/src/backend/llvm/split.ts b/packages/compiler/src/backend/llvm/split.ts
-index a2dd2116..e1c9cac3 100644
+index a2dd21163d..e1c9cac3e8 100644
 --- a/packages/compiler/src/backend/llvm/split.ts
 +++ b/packages/compiler/src/backend/llvm/split.ts
 @@ -49,14 +49,6 @@ export interface LlvmProgramSplitOptions {
@@ -167,10 +167,10 @@ index a2dd2116..e1c9cac3 100644
 -  });
 -}
 diff --git a/packages/compiler/src/backend/native/contracts.ts b/packages/compiler/src/backend/native/contracts.ts
-index bea45b07..fe7728d0 100644
+index 2d7527e439..ae75386c66 100644
 --- a/packages/compiler/src/backend/native/contracts.ts
 +++ b/packages/compiler/src/backend/native/contracts.ts
-@@ -538,10 +538,12 @@ export interface LibArchiveOptions {
+@@ -539,10 +539,12 @@ export interface LibArchiveOptions {
     * spelling. Library assembly uses this for the identity-free projection of
     * a complete caller-visible TU; its bytes drive every native cache key. */
    programSource?: string;
@@ -188,10 +188,10 @@ index bea45b07..fe7728d0 100644
    /** Canonical externally visible definitions retained while the shard merge
     * demotes generated cross-shard linkage back to local symbols. */
 diff --git a/packages/compiler/src/index.ts b/packages/compiler/src/index.ts
-index 41d27a86..35441921 100644
+index eeb2130281..39431c1805 100644
 --- a/packages/compiler/src/index.ts
 +++ b/packages/compiler/src/index.ts
-@@ -164,11 +164,7 @@ import {
+@@ -166,11 +166,7 @@ import {
    platformLinkerSupportsPersistentCache,
    resolvePlatformLinker,
  } from "./backend/linker.js";
@@ -204,7 +204,7 @@ index 41d27a86..35441921 100644
  import {
    emitLibraryIdentityLines,
    replaceLibraryIdentity,
-@@ -2701,21 +2697,14 @@ async function compileLibraryNative(
+@@ -2778,21 +2774,14 @@ async function compileLibraryNative(
    const localizeSymbols = libraryLocalizeSymbols(profile);
    let identityLlvmSource: string | undefined;
    let programSource: string | undefined;
@@ -229,7 +229,7 @@ index 41d27a86..35441921 100644
      identityLlvmSource = emitLibraryIdentityLines(
        {
          buildIdSymbol: profile.sidecar.buildIdSymbol,
-@@ -2726,13 +2715,6 @@ async function compileLibraryNative(
+@@ -2803,13 +2792,6 @@ async function compileLibraryNative(
        "",
      ).join("\n");
    }
@@ -243,7 +243,7 @@ index 41d27a86..35441921 100644
    const packTarget = !sanitize ? nativeCodegenTarget() : null;
    if (!sanitize && packTarget === null)
      throw new NativeCodegenError(
-@@ -2744,12 +2726,6 @@ async function compileLibraryNative(
+@@ -2820,12 +2802,6 @@ async function compileLibraryNative(
      cPath: llvmPath,
      ...(programSource !== undefined ? { programSource } : {}),
      ...(identityLlvmSource !== undefined ? { identityLlvmSource } : {}),
@@ -257,7 +257,7 @@ index 41d27a86..35441921 100644
      cacheIdentity: "scriptc-generated-library-v1",
      sanitize,
 diff --git a/packages/compiler/src/native/compiler.ts b/packages/compiler/src/native/compiler.ts
-index 5c5f4c30..0b6f0252 100644
+index 42b5870c84..5f2913148d 100644
 --- a/packages/compiler/src/native/compiler.ts
 +++ b/packages/compiler/src/native/compiler.ts
 @@ -65,7 +65,7 @@ import {
@@ -277,7 +277,7 @@ index 5c5f4c30..0b6f0252 100644
  import {
    nativeFrontendExclusions,
    prepareNativeExecutable,
-@@ -461,44 +460,27 @@ export class NativeCompiler {
+@@ -462,44 +461,27 @@ export class NativeCompiler {
      output: string,
      source: string,
      optimization: NativeOptimization,
@@ -337,7 +337,7 @@ index 5c5f4c30..0b6f0252 100644
    }
  
    compile(entry: string, options: CompileRequestOptions): CompileRequestResult {
-@@ -713,7 +695,6 @@ export class NativeCompiler {
+@@ -717,7 +699,6 @@ export class NativeCompiler {
              object,
              entry,
              optimization,
@@ -345,7 +345,7 @@ index 5c5f4c30..0b6f0252 100644
              false,
              profile,
              digestLlvm,
-@@ -1028,6 +1009,7 @@ export class NativeCompiler {
+@@ -1032,6 +1013,7 @@ export class NativeCompiler {
        const stagedArchive = join(stage, wasm ? "output.wasm" : "output.a");
        const localizeSymbols = libraryLocalizeSymbols(profile);
        const program = join(stage, "program" + toolchain.target.outputSuffixes.obj);
@@ -353,7 +353,7 @@ index 5c5f4c30..0b6f0252 100644
        if (options.sanitize) {
          runNativeTool(sanitizerDriver(toolchain), [
            ...sanitizerFlags(toolchain, profile.optimization),
-@@ -1038,14 +1020,13 @@ export class NativeCompiler {
+@@ -1042,14 +1024,13 @@ export class NativeCompiler {
          ]);
          requireNativeArtifact(program);
        } else
@@ -370,7 +370,7 @@ index 5c5f4c30..0b6f0252 100644
        timing("native-object");
        if (wasm) {
          linkNativeWasmLibrary({
-@@ -1059,7 +1040,7 @@ export class NativeCompiler {
+@@ -1063,7 +1044,7 @@ export class NativeCompiler {
        } else {
          archiveNativeLibrary({
            toolchain,
@@ -380,7 +380,7 @@ index 5c5f4c30..0b6f0252 100644
            stage,
            runtime,
 diff --git a/packages/compiler/src/native/library.ts b/packages/compiler/src/native/library.ts
-index cee1e386..92c3f97a 100644
+index cee1e38644..92c3f97a52 100644
 --- a/packages/compiler/src/native/library.ts
 +++ b/packages/compiler/src/native/library.ts
 @@ -102,15 +102,14 @@ export function localizeNativeLibrary(
@@ -413,7 +413,7 @@ index cee1e386..92c3f97a 100644
      ...process.env,
      ZERO_AR_DATE: "1",
 diff --git a/tests/harness/library-mode.test.ts b/tests/harness/library-mode.test.ts
-index 73ffcd7f..f23d20f4 100644
+index bd76d3ed7e..35dba2bca9 100644
 --- a/tests/harness/library-mode.test.ts
 +++ b/tests/harness/library-mode.test.ts
 @@ -76,7 +76,7 @@

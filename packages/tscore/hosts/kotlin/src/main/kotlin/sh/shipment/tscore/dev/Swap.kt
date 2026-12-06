@@ -59,7 +59,7 @@ class Swap private constructor(copy: Class<*>, private val built: Map<String, St
       val loader = InMemoryDexClassLoader(ByteBuffer.wrap(Base64.decode(dex, Base64.DEFAULT)), own)
       val now = classes.associateBy { it.name }
       val copies = classes.associate { it.name to loader.loadClass(it.copy) }
-      for (each in classes) if (each.built != null) running.getOrPut(each.name) { mutableListOf(own.loadClass(each.name) to each.built) }
+      for (each in classes) if (each.built != null && each.name !in running) running[each.name] = mutableListOf(own.loadClass(each.name) to each.built)
       for ((name, versions) in running) {
         val each = now[name] ?: continue
         for ((version, shapes) in versions) version.getDeclaredField(FIELD).set(null, Swap(copies.getValue(name), shapes, each.shapes))

@@ -95,17 +95,21 @@ function parsed(type: TypeRef, value: string): string {
     : `JSON.parse(json) as ReturnType<typeof ${value}.get>`;
 }
 
+/** Whether a parameter's null from a host stands for undefined: it may be left out, or takes undefined but not null. */
+const missing = (param: Param) =>
+  param.optional || (param.type.kind === "optional" && !param.nullable);
+
 /** Reads the JSON arguments as the function's parameters, null standing for a missing optional. */
 function argsOf(params: Param[], fn: string): string {
   if (params.length === 0) return "";
   const tuple = params
-    .map((param, i) => `Parameters<typeof ${fn}>[${i}]${param.optional ? " | null" : ""}`)
+    .map((param, i) => `Parameters<typeof ${fn}>[${i}]${missing(param) ? " | null" : ""}`)
     .join(", ");
   return `\n  const a = JSON.parse(args) as [${tuple}];`;
 }
 
 const callArgs = (params: Param[]) =>
-  params.map((param, i) => (param.optional ? `a[${i}] ?? undefined` : `a[${i}]`)).join(", ");
+  params.map((param, i) => (missing(param) ? `a[${i}] ?? undefined` : `a[${i}]`)).join(", ");
 
 function callBody(fn: Fn, callee: string): string {
   const call = `${callee}(${callArgs(fn.params)})`;

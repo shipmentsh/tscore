@@ -252,6 +252,63 @@ test("names each language keeps for itself, and types that shadow each other, co
   expect(files.entry).toContain("await core.tag()");
 });
 
+test("a host's null reaches a parameter that takes undefined but not null as undefined", async () => {
+  const source = [
+    "export async function open(id: string | undefined): Promise<void> {}",
+    "export async function pick(id: string | null): Promise<void> {}",
+    "export async function either(id: string | null | undefined): Promise<void> {}",
+    "",
+  ].join("\n");
+  let entry = "";
+  await problemsIn(source, (project) => {
+    entry = entryFile(check(project), "./core/index.ts", false);
+  });
+  expect(entry).toContain("await core.open(a[0] ?? undefined)");
+  expect(entry).toContain("await core.pick(a[0])");
+  expect(entry).toContain("await core.either(a[0])");
+});
+
+test("a state made with a literal starts at it natively, and previews show it when it has no sample", async () => {
+  const source = [
+    'import { state } from "tscore";',
+    "export type Choice = { status: string; label: string };",
+    'const choices: Choice[] = [{ status: "todo", label: "To do" }];',
+    "export const loading = state(true);",
+    "export const statuses = state<Choice[]>([...choices]);",
+    "export const listed = state(choices);",
+    'export const title = state("Notes");',
+    "export const empty = state(0);",
+    "export const later = state(Date.now());",
+    "",
+  ].join("\n");
+  const options = { name: "app", className: "AppCore", grants: [], source: "core/index.ts" };
+  let files: Record<string, string> = {};
+  let found: ReturnType<typeof check> | undefined;
+  expect(
+    await problemsIn(source, (project) => {
+      found = check(project);
+      files = {
+        swift: swiftFile(found, { ...options, module: "AppCoreC" }),
+        kotlin: kotlinFile(found, { ...options, namespace: "x.y" }),
+        csharp: csharpFile(found, { ...options, namespace: "X" }),
+        rust: rustFile(found, options),
+      };
+    }),
+  ).toEqual([]);
+  const initial = (name: string) => found!.states.find((value) => value.name === name)?.initial;
+  expect(initial("loading")).toBe("true");
+  expect(initial("statuses")).toBeUndefined();
+  expect(initial("listed")).toBe('[{"status":"todo","label":"To do"}]');
+  expect(initial("later")).toBeUndefined();
+  expect(found!.states.find((value) => value.name === "listed")?.sample).toBe(initial("listed"));
+  expect(files.swift).toContain('self.loading = try! Engine.decode(Bool.self, ##"true"##)');
+  expect(files.swift).toContain('self.title = try! Engine.decode(String.self, ##""Notes""##)');
+  expect(files.swift).not.toContain("self.empty = try!");
+  expect(files.kotlin).toContain('_loading.value = Engine.decode("true")');
+  expect(files.csharp).toContain('Receive(Engine.ValueKind.State, "title", "\\"Notes\\"", 0);');
+  expect(files.rust).toContain('if let Ok(initial) = tscore::decode(r#"true"#) {');
+});
+
 test("eval and new Function in the core, which would throw at run time", async () => {
   const source =
     "export async function run(code: string): Promise<number> {\n  return (eval(code) as number) + (new Function(code) as () => number)();\n}\n";
