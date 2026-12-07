@@ -1,4 +1,7 @@
+import { SignJWT } from "jose/jwt/sign";
+import { jwtVerify } from "jose/jwt/verify";
 // Known answers for crypto.subtle, the same on every host. Each check says "ok" or what it got instead.
+import { generateKeyPair } from "jose/key/generate/keypair";
 
 const alice = {
   kty: "EC",
@@ -34,6 +37,7 @@ const expected = {
     "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
   ],
   hmac: "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8",
+  jwt: "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0c2NvcmUiLCJpYXQiOjE3MDAwMDAwMDB9.AtbG6UW_ClHO_Nc0QdOszHvklOfGtM8qNmnvxHZs5H4",
   gcm: "670fca300006304805da83ff067c8cef5d75f00e54",
   pbkdf2: "632c2812e46d4604102ba7618e9d6d7d2f8128f6266b4a03264d2a0460b7dcb3",
   // RFC 5869, test case 1.
@@ -256,6 +260,26 @@ export async function checkCrypto(): Promise<string> {
         String(await subtle.verify(algorithm, checker, fromHex(expected.rsa), quote)),
         String(await subtle.verify({ name: "RSA-PSS", saltLength: 32 }, pssChecker, salted, quote)),
         String(pub.algorithm.name === "RSASSA-PKCS1-v1_5"),
+      ];
+    }),
+    // jose, the JWT package, on top of crypto.subtle: a known HS256 token, and an ES256 one signed and verified.
+    await check("jose", async () => {
+      const secret = text("a secret for tscore's kitchen check");
+      const token = await new SignJWT({ sub: "tscore" })
+        .setProtectedHeader({ alg: "HS256" })
+        .setIssuedAt(1700000000)
+        .sign(secret);
+      const { payload } = await jwtVerify(token, secret);
+      // jose's importJWK deletes a key's fields, which scriptc can't compile yet, so jose makes the pair.
+      const { privateKey, publicKey } = await generateKeyPair("ES256");
+      const signed = await new SignJWT({ sub: "tscore" })
+        .setProtectedHeader({ alg: "ES256" })
+        .sign(privateKey);
+      const verified = await jwtVerify(signed, publicKey);
+      return [
+        same(token, expected.jwt),
+        String(payload.sub === "tscore"),
+        String(verified.payload.sub === "tscore"),
       ];
     }),
   ];

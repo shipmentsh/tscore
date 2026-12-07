@@ -4,6 +4,7 @@
   "type": "module",
   "dependencies": {
     "@tanstack/query-core": "5.108.4",
+    "jose": "6.3.0",
     "tscore": "workspace:@shipmentsh/tscore@*"
   }
 }

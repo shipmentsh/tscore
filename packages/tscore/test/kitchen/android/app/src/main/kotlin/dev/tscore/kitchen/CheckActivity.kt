@@ -96,7 +96,7 @@ class CheckActivity : Activity() {
     check(stored == """a b,theme/dark,é% | {"a b":"2","missing":null} | null | 0 | 0.1.254.255 2 4 | 255.216.0.128 | hello again | a,note.txt | null | note.txt | 0 | refused""") { "storage answered $stored" }
     say("ok: kv keys, blobs and files")
     val crypto = core.cryptography()
-    check(crypto == "sha ok ok ok ok | hmac ok true false 128 | gcm ok hello OperationError | pbkdf2 ok | hkdf ok AES-GCM | ecdsa true true false true ok ok | ecdh ok ok true | ed25519 ok true true ok | x25519 ok | rsa ok true true true") { "crypto.subtle answered $crypto" }
+    check(crypto == "sha ok ok ok ok | hmac ok true false 128 | gcm ok hello OperationError | pbkdf2 ok | hkdf ok AES-GCM | ecdsa true true false true ok ok | ecdh ok ok true | ed25519 ok true true ok | x25519 ok | rsa ok true true true | jose ok true true") { "crypto.subtle answered $crypto" }
     say("ok: crypto.subtle matches the known answers")
     val platform = core.platform()
     check(platform == "android told") { "platform answered $platform" }

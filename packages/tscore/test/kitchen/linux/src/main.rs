@@ -107,7 +107,7 @@ async fn check(core: KitchenCore) -> Result<(), tscore::CoreError> {
     }
     println!("ok: kv keys, blobs and files");
     let crypto = core.cryptography().await?;
-    if crypto != "sha ok ok ok ok | hmac ok true false 128 | gcm ok hello OperationError | pbkdf2 ok | hkdf ok AES-GCM | ecdsa true true false true ok ok | ecdh ok ok true | ed25519 ok true true ok | x25519 ok | rsa ok true true true" {
+    if crypto != "sha ok ok ok ok | hmac ok true false 128 | gcm ok hello OperationError | pbkdf2 ok | hkdf ok AES-GCM | ecdsa true true false true ok ok | ecdh ok ok true | ed25519 ok true true ok | x25519 ok | rsa ok true true true | jose ok true true" {
         println!("FAILED: crypto answered {crypto}");
         std::process::exit(1);
     }

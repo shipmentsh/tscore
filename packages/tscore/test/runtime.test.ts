@@ -24,7 +24,7 @@ import { clearTimeout, fetch, setInterval, setTimeout } from "../src/web.ts";
 
 /** What every host answers the kitchen's crypto check with. */
 const CRYPTO =
-  "sha ok ok ok ok | hmac ok true false 128 | gcm ok hello OperationError | pbkdf2 ok | hkdf ok AES-GCM | ecdsa true true false true ok ok | ecdh ok ok true | ed25519 ok true true ok | x25519 ok | rsa ok true true true";
+  "sha ok ok ok ok | hmac ok true false 128 | gcm ok hello OperationError | pbkdf2 ok | hkdf ok AES-GCM | ecdsa true true false true ok ok | ecdh ok ok true | ed25519 ok true true ok | x25519 ok | rsa ok true true true | jose ok true true";
 
 const project = loadProject(join(import.meta.dirname, "kitchen"));
 
