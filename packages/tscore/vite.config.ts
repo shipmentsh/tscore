@@ -1,5 +1,21 @@
-// The CLI for npm: plain JavaScript in dist/, beside the TypeScript runtime in src/ that apps' builds compile.
+// The CLI and compiled runtime for npm: plain JavaScript in dist/ (and unbundled runtime + .d.mts in dist/runtime/),
+// beside the TypeScript runtime in src/ that local dev and scriptc compile directly.
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+
 import { defineConfig } from "vite-plus";
+
+import manifest from "./package.json" with { type: "json" };
+
+// Every runtime file package.json exports, which pack-exports.ts points at in dist/runtime/ when packing.
+const runtime = Object.values(manifest.exports)
+  .flatMap((value) => (typeof value === "string" ? [value] : Object.values(value)))
+  .filter((path) => path.startsWith("./src/"));
+
+const sqliteWasm = join(
+  dirname(createRequire(import.meta.url).resolve("@sqlite.org/sqlite-wasm/package.json")),
+  "dist",
+);
 
 const ignore = [
   "**/node_modules/**",
@@ -19,12 +35,68 @@ export default defineConfig({
     rules: { "vite-plus/prefer-vite-plus-imports": "error" },
   },
   test: { include: ["test/*.test.ts"] },
-  pack: {
-    entry: ["cli/index.ts", "cli/dev/cores/index.ts", "cli/dev/cores/worker.ts", "cli/vite.ts"],
-    format: "esm",
-    platform: "node",
-    unbundle: true,
-    // The types are the .ts sources package.json points at.
-    dts: false,
-  },
+  pack: [
+    {
+      entry: ["cli/index.ts", "cli/dev/cores/index.ts", "cli/dev/cores/worker.ts"],
+      outDir: "dist",
+      format: "esm",
+      platform: "node",
+      unbundle: true,
+      dts: false,
+      clean: true,
+    },
+    {
+      entry: ["cli/vite.ts"],
+      outDir: "dist",
+      format: "esm",
+      platform: "node",
+      unbundle: true,
+      dts: true,
+      clean: false,
+    },
+    {
+      entry: runtime,
+      outDir: "dist/runtime",
+      format: "esm",
+      platform: "node",
+      unbundle: true,
+      dts: true,
+      clean: false,
+      plugins: [
+        {
+          name: "tscore-worker-ext",
+          transform(code, id) {
+            if (!id.endsWith("browser/owner.ts")) return null;
+            return code.replace('new URL("./worker.ts"', 'new URL("./worker.mjs"');
+          },
+        },
+      ],
+    },
+    // The browser worker with sqlite-wasm in it, beside the files sqlite-wasm loads by URL. Bundlers follow every
+    // `new URL(...)`, and sqlite-wasm's own sqlite3-worker1.mjs builds one Turbopack can't follow, so tscore, which
+    // never starts that worker, ships an empty one in its place.
+    {
+      entry: ["src/browser/worker.ts"],
+      outDir: "dist/runtime/browser",
+      format: "esm",
+      platform: "browser",
+      fixedExtension: true,
+      deps: { alwaysBundle: ["@sqlite.org/sqlite-wasm"] },
+      dts: false,
+      clean: false,
+      copy: ["sqlite3.wasm", "sqlite3-opfs-async-proxy.js"].map((file) => join(sqliteWasm, file)),
+      plugins: [
+        {
+          name: "tscore-sqlite-worker1",
+          generateBundle() {
+            this.emitFile({
+              type: "asset",
+              fileName: "sqlite3-worker1.mjs",
+              source: "// sqlite-wasm's worker API, which tscore never starts.\n",
+            });
+          },
+        },
+      ],
+    },
+  ],
 });

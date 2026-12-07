@@ -12,6 +12,16 @@ export function write(path: string, text: string): boolean {
   return true;
 }
 
+/** The name the project installed tscore under: "tscore", the alias apps use, or "@shipmentsh/tscore". */
+export function tscoreSpecifier(root: string): string {
+  for (let folder = root; ; folder = dirname(folder)) {
+    if (existsSync(join(folder, "node_modules", "tscore", "package.json"))) return "tscore";
+    if (existsSync(join(folder, "node_modules", "@shipmentsh", "tscore", "package.json")))
+      return "@shipmentsh/tscore";
+    if (dirname(folder) === folder) return "tscore";
+  }
+}
+
 /** A path with forward slashes, as imports, manifests and generated source spell it on every system. */
 export const posix = (path: string) => path.split(sep).join("/");
 

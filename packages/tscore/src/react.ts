@@ -34,6 +34,7 @@ function openWith<A extends unknown[], M>(open: (...args: A) => M, args: A): Ope
 }
 
 function stop(opened: Opened<unknown>): void {
+  if (opened.stopped) return;
   abandoned.unregister(opened);
   opened.stopped = true;
   for (const each of opened.made) each();

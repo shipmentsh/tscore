@@ -1,15 +1,22 @@
 import { fromBase64, toBase64 } from "../bytes.ts";
-import { ask } from "../host/requests.ts";
+import { forget, hostError, open } from "../host/requests.ts";
+import { post } from "../host/send.ts";
 import { copyOf, Headers, type HeadersInit } from "./headers.ts";
 
 export type BodyInit = string | Uint8Array;
-export type RequestInit = { method?: string; headers?: HeadersInit; body?: BodyInit | null };
+export type RequestInit = {
+  method?: string;
+  headers?: HeadersInit;
+  body?: BodyInit | null;
+  signal?: AbortSignal | null;
+};
 
 export class Request {
   url: string;
   method: string;
   headers: Headers;
   body: string | Uint8Array | null;
+  signal: AbortSignal | null;
 
   constructor(input: string | URL | Request, init?: RequestInit) {
     const base = typeof input === "string" || input instanceof URL ? null : input;
@@ -18,6 +25,7 @@ export class Request {
     this.headers = init?.headers !== undefined ? new Headers(init.headers) : copyOf(base?.headers);
     const body = init?.body ?? base?.body ?? null;
     this.body = body;
+    this.signal = init?.signal !== undefined ? init.signal : (base?.signal ?? null);
   }
 }
 
@@ -87,6 +95,8 @@ type Fetched = {
 
 export async function fetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
   const request = new Request(input, init);
+  const signal = request.signal;
+  signal?.throwIfAborted();
   const message = {
     op: "fetch",
     url: request.url,
@@ -96,7 +106,22 @@ export async function fetch(input: string | URL | Request, init?: RequestInit): 
       ? { bytes: toBase64(request.body) }
       : { body: request.body }),
   };
-  const fetched = JSON.parse(await ask(JSON.stringify(message))) as Fetched;
+  const raw = await new Promise<string>((resolve, reject) => {
+    let id = 0;
+    const cancel = () => {
+      forget(id);
+      post(JSON.stringify({ op: "fetch.cancel", target: id }));
+      reject(signal?.reason);
+    };
+    // Listened to first, so a host that answers at once still removes it.
+    signal?.addEventListener("abort", cancel);
+    id = open(JSON.stringify(message), (ok, value) => {
+      signal?.removeEventListener("abort", cancel);
+      if (ok) resolve(value);
+      else reject(hostError(value));
+    });
+  });
+  const fetched = JSON.parse(raw) as Fetched;
   const body = fetched.bytes === undefined ? (fetched.body ?? "") : fromBase64(fetched.bytes);
   const response = new Response(body, {
     status: fetched.status,

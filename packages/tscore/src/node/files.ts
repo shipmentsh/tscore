@@ -1,8 +1,18 @@
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 
 import { appSegments } from "../host/paths.ts";
 import type { CoreMessage } from "./messages.ts";
 import { appFile, made } from "./sqlite.ts";
+
+const WRITING = ".new#";
 
 /** The core's files: under storage, or in memory without it. */
 export class Files {
@@ -20,12 +30,30 @@ export class Files {
     const file = appFile(this.storage, path);
     switch (message.op) {
       case "file.read":
-        return JSON.stringify(existsSync(file) ? readFileSync(file).toString("base64") : null);
-      case "file.write":
-        writeFileSync(made(file), Buffer.from(message.data ?? "", "base64"));
+        return JSON.stringify(
+          statSync(file, { throwIfNoEntry: false })?.isFile()
+            ? readFileSync(file).toString("base64")
+            : null,
+        );
+      case "file.write": {
+        const next = `${made(file)}${WRITING}`;
+        try {
+          writeFileSync(next, Buffer.from(message.data ?? "", "base64"));
+          renameSync(next, file);
+        } catch (error) {
+          rmSync(next, { force: true });
+          throw error;
+        }
         return "null";
+      }
       case "file.list":
-        return JSON.stringify(existsSync(file) ? readdirSync(file).sort() : []);
+        return JSON.stringify(
+          existsSync(file)
+            ? readdirSync(file)
+                .filter((name) => !name.endsWith(WRITING))
+                .sort()
+            : [],
+        );
       default:
         rmSync(file, { recursive: true, force: true });
         return "null";

@@ -1,12 +1,29 @@
 use std::io::ErrorKind::NotFound;
 use std::path::{Path, PathBuf};
+use std::sync::{OnceLock, mpsc};
 
 use crate::encode;
 use crate::engine::{Engine, Outgoing};
 
+fn file_worker() -> &'static mpsc::Sender<Box<dyn FnOnce() + Send>> {
+    static WORKER: OnceLock<mpsc::Sender<Box<dyn FnOnce() + Send>>> = OnceLock::new();
+    WORKER.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<Box<dyn FnOnce() + Send>>();
+        std::thread::Builder::new()
+            .name("tscore-files".into())
+            .spawn(move || {
+                for job in rx {
+                    job();
+                }
+            })
+            .expect("spawn tscore-files thread");
+        tx
+    })
+}
+
 impl Engine {
-    /// Files at `app:/` paths, on the core's thread, in the folders a `files.keep` grant names.
-    pub(super) fn file(&self, message: &Outgoing) {
+    /// Files at `app:/` paths, serially off the core's thread, in the folders a `files.keep` grant names.
+    pub(super) fn file(&self, message: Outgoing) {
         let path = message.path.as_deref().unwrap_or("");
         let file = match app_path(&self.shared.folder, path) {
             Ok(file) => file,
@@ -20,24 +37,32 @@ impl Engine {
             };
             return self.refuse_grant(message.id, "files.keep", folder);
         }
-        let result = match message.op.as_str() {
-            "file.read" => match std::fs::read(&file) {
-                Ok(bytes) => Ok(encode(glib::base64_encode(&bytes).as_str())),
-                Err(error) if error.kind() == NotFound => Ok("null".into()),
-                Err(error) => Err(error),
-            },
-            "file.write" => write_file(&file, message.data.as_deref().unwrap_or("")),
-            "file.list" => names(&file).map(|names| encode(&names)),
-            _ => delete(&file),
-        };
-        self.settle_io(message.id, result);
+        let engine = self.clone();
+        let id = message.id;
+        let op = message.op;
+        let data = message.data;
+        let _ = file_worker().send(Box::new(move || {
+            // A panic answers as an error, so the worker thread lives on for every later file.
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match op.as_str() {
+                "file.read" => match std::fs::read(&file) {
+                    Ok(bytes) => Ok(encode(glib::base64_encode(&bytes).as_str())),
+                    Err(error) if error.kind() == NotFound => Ok("null".into()),
+                    Err(error) => Err(error),
+                },
+                "file.write" => write_file(&file, data.as_deref().unwrap_or("")),
+                "file.list" => names(&file).map(|names| encode(&names)),
+                _ => delete(&file),
+            }))
+            .unwrap_or_else(|_| Err(std::io::Error::other("The file operation failed")));
+            engine.settle_io(id, result);
+        }));
     }
 }
 
 /// An `app:/` path's place in the core's `files` folder, or why it isn't one.
 pub(super) fn app_path(folder: &Path, path: &str) -> Result<PathBuf, String> {
     let relative = path.strip_prefix("app:/").ok_or_else(|| format!("{path} must start with app:/"))?;
-    if relative.split('/').any(|part| matches!(part, "" | "." | "..")) {
+    if relative.split('/').any(|part| matches!(part, "" | "." | "..") || part.contains(['\\', '\0', ':'])) {
         return Err(format!("{path} isn't a file in the app's storage"));
     }
     Ok(folder.join("files").join(relative))

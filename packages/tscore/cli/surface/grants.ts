@@ -24,9 +24,23 @@ export function readGrants(declaration: ts.Node): Grant[] {
     const end = file.text.indexOf("\n", element.end);
     const rest = file.text.slice(element.end, end < 0 ? undefined : end);
     return {
-      text: (element as ts.StringLiteral).text,
+      text: normalized((element as ts.StringLiteral).text),
       development: /\/\/\s*development\b/.test(rest),
       line: position(element).line,
     };
   });
+}
+
+/** A URL grant as hosts parse URLs (host case, default port, encoding), so every host compares the same text. */
+function normalized(grant: string): string {
+  const space = grant.indexOf(" ");
+  const value = grant.slice(space + 1);
+  if (!/^(https?|wss?):/i.test(value)) return grant;
+  try {
+    const url = new URL(value);
+    const bare = url.href === `${url.origin}/`;
+    return `${grant.slice(0, space)} ${bare ? url.origin : url.href}`;
+  } catch {
+    return grant;
+  }
 }

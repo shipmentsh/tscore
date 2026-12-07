@@ -45,6 +45,12 @@ impl Engine {
         let mut statement = db.prepare_cached(sql).map_err(text)?;
         let names: Vec<String> = statement.column_names().into_iter().map(String::from).collect();
         let mut rows = statement.query(rusqlite::params_from_iter(message.params.into_iter().map(sql_value))).map_err(text)?;
+        if message.op == "sqlite.get" {
+            return match rows.next().map_err(text)? {
+                Some(row) => Ok(encode(&object(&names, row).map_err(text)?)),
+                None => Ok("null".into()),
+            };
+        }
         let all = message.op == "sqlite.all";
         let mut result = Vec::new();
         while let Some(row) = rows.next().map_err(text)? {

@@ -12,6 +12,20 @@ const KEYWORDS = new Set(
   volatile`.split(/\s+/),
 );
 
+/** Words Cargo refuses as a package name, which the Linux app's is. */
+const RUST_KEYWORDS = new Set(
+  `abstract as async await become box break const continue crate do dyn else enum extern false
+  final fn for gen if impl in let loop macro match mod move mut override priv pub ref return self
+  static struct super trait true try type typeof unsafe unsized use virtual where while yield`.split(
+    /\s+/,
+  ),
+);
+
+/** Stops when the Linux app is picked and its package can't be named after the folder. */
+export const checkCrate = (name: string, picks: string[]) => {
+  if (picks.includes("linux") && RUST_KEYWORDS.has(name)) stop(copy.errors.reservedName(name));
+};
+
 /** The app's names from its folder: my-app, my_app for code, MyApp for types. */
 export const names = (given: string) => {
   const dir = path.resolve(given);

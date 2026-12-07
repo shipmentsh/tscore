@@ -51,10 +51,10 @@ export class Databases {
           lastInsertRowid: Number(result.lastInsertRowid),
         });
       }
+      case "sqlite.get":
+        return JSON.stringify(db.prepare(message.sql ?? "").get(...params) ?? null, wiredBytes);
       case "sqlite.all":
-        return JSON.stringify(db.prepare(message.sql ?? "").all(...params), (_, value: unknown) =>
-          value instanceof Uint8Array ? { bytes: Buffer.from(value).toString("base64") } : value,
-        );
+        return JSON.stringify(db.prepare(message.sql ?? "").all(...params), wiredBytes);
       default:
         if (this.storage) db.close();
         this.databases.delete(message.db ?? 0);
@@ -62,6 +62,10 @@ export class Databases {
     }
   }
 }
+
+/** A JSON replacer that writes blobs as { bytes } in base64. */
+const wiredBytes = (_: string, value: unknown) =>
+  value instanceof Uint8Array ? { bytes: Buffer.from(value).toString("base64") } : value;
 
 /** An app:/ path's file in storage's files folder. */
 export function appFile(storage: string, path: string): string {

@@ -17,12 +17,14 @@ const scriptc = path.join(
   `.tscore/scriptc-${tscore.dependencies["@scriptc/threads"]}/built`,
 );
 
+const webOnly = (picks: string[]) => picks.every((pick) => pick === "web");
+
 export const install = ({ dir, given, picks }: App) => {
   log.step(copy.installing);
   if (!runInstall(dir)) stop(copy.errors.install(given));
   // A web app needs no compiler. Elsewhere the first build would get it, but now it's ready for that build. Where
   // there's no prebuilt one for this system, the next steps say to run tscore setup, which builds it.
-  if (picks.every((pick) => pick === "web")) return;
+  if (webOnly(picks)) return;
   log.step(copy.compiler);
   if (!runTscore(dir, ["setup"], { TSCORE_SCRIPTC_PREBUILT_ONLY: "1" })) log.warn(copy.noCompiler);
 };
@@ -32,12 +34,12 @@ export const nextSteps = ({ dir, pascal, picks }: App, installed: boolean) => {
   const { next } = copy;
   return [
     ...firstSteps(dir, installed),
-    next.dev(devKeys(picks)),
+    !webOnly(picks) && next.dev(devKeys(picks)),
     picks.includes("windows") && next.windows(pascal),
     picks.includes("linux") && next.linux,
     picks.includes("web") && next.web,
     next.test,
-    !fs.existsSync(scriptc) && next.setup,
+    !webOnly(picks) && !fs.existsSync(scriptc) && next.setup,
   ]
     .filter(Boolean)
     .join("\n");

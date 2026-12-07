@@ -6,6 +6,7 @@ import { ask } from "./host/requests.ts";
 export type SqlValue = string | number | null | Uint8Array;
 export type Row = Record<string, SqlValue>;
 export type RunResult = { changes: number; lastInsertRowid: number };
+type WiredRow = Record<string, unknown>;
 
 export class Database {
   private handle: number;
@@ -24,31 +25,17 @@ export class Database {
   }
 
   async run(sql: string, params: SqlValue[] = []): Promise<RunResult> {
-    const result = JSON.parse(
-      await ask(
-        JSON.stringify({ op: "sqlite.run", db: this.handle, sql, params: params.map(wired) }),
-      ),
-    ) as RunResult;
-    this.wrote(sql);
-    return result;
+    return JSON.parse(await this.query("sqlite.run", sql, params)) as RunResult;
   }
 
   async all(sql: string, params: SqlValue[] = []): Promise<Row[]> {
-    const rows = JSON.parse(
-      await ask(
-        JSON.stringify({ op: "sqlite.all", db: this.handle, sql, params: params.map(wired) }),
-      ),
-    ) as Record<string, unknown>[];
-    this.wrote(sql);
-    return rows.map((row) => {
-      const out: Row = {};
-      for (const [column, value] of Object.entries(row)) out[column] = unwired(value) as SqlValue;
-      return out;
-    });
+    const rows = JSON.parse(await this.query("sqlite.all", sql, params)) as WiredRow[];
+    return rows.map(unwiredRow);
   }
 
   async get(sql: string, params: SqlValue[] = []): Promise<Row | null> {
-    return (await this.all(sql, params))[0] ?? null;
+    const row = JSON.parse(await this.query("sqlite.get", sql, params)) as WiredRow | null;
+    return row === null ? null : unwiredRow(row);
   }
 
   /** Calls `listener` after writes to this database, once per turn: this core's, and on the web other tabs'. Returns a function that stops it. */
@@ -68,9 +55,21 @@ export class Database {
     await ask(JSON.stringify({ op: "sqlite.close", db: this.handle }));
   }
 
+  private async query(op: string, sql: string, params: SqlValue[]): Promise<string> {
+    const json = await ask(JSON.stringify({ op, db: this.handle, sql, params: params.map(wired) }));
+    this.wrote(sql);
+    return json;
+  }
+
   private wrote(sql: string): void {
     if (writes(sql)) databaseChanged(this.path);
   }
+}
+
+function unwiredRow(row: WiredRow): Row {
+  const out: Row = {};
+  for (const [column, value] of Object.entries(row)) out[column] = unwired(value) as SqlValue;
+  return out;
 }
 
 export const sqlite = {

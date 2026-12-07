@@ -6,6 +6,7 @@ import { answerCrypto, type CryptoRequest } from "../host/crypto.ts";
 import { CoreError } from "../host/errors.ts";
 import { appSegments as segments } from "../host/paths.ts";
 import { receive } from "../host/receive.ts";
+import { forget } from "../host/requests.ts";
 import { keys, get, put, remove } from "./idb.ts";
 import { inWorker } from "./owner.ts";
 import { deleteSecret, getSecret, setSecret } from "./secrets.ts";
@@ -51,7 +52,10 @@ async function handle(request: Request): Promise<void> {
     return;
   }
   // On the server, storage waits for the browser: a core's start-up reads run there, and the page renders initial values.
-  if (!inBrowser && /^(kv|secret|sqlite|file)\./.test(request.op)) return;
+  if (!inBrowser && /^(kv|secret|sqlite|file)\./.test(request.op)) {
+    if (request.id !== undefined) forget(request.id);
+    return;
+  }
   const id = request.id ?? 0;
   const path = request.db === undefined ? undefined : databases.get(request.db);
   try {
@@ -113,10 +117,14 @@ async function answer(request: Request): Promise<unknown> {
     case "sqlite.exec":
       return await inWorker({ op, path: database(request), sql: request.sql ?? "" });
     case "sqlite.run":
+    case "sqlite.get":
     case "sqlite.all": {
       const params = (request.params ?? []).map(unwired);
       const value = await inWorker({ op, path: database(request), sql: request.sql ?? "", params });
-      return op === "sqlite.run" ? value : (value as Record<string, unknown>[]).map(cells);
+      if (op === "sqlite.run") return value;
+      if (op === "sqlite.get")
+        return value === null ? null : cells(value as Record<string, unknown>);
+      return (value as Record<string, unknown>[]).map(cells);
     }
     case "file.read": {
       const bytes = (await inWorker({

@@ -74,11 +74,11 @@ export function declared(reader: Reader, name: string, symbol: ts.Symbol | undef
 /** Whether a symbol is tscore's own, not one of the core's that has the same name. */
 export const isTscore = (symbol: ts.Symbol | undefined) =>
   !!symbol?.declarations.some((declaration) =>
-    /\/tscore\/src\/[^/]+\.ts$/.test(ts.getSourceFileOfNode(declaration).fileName),
+    /[\\/]tscore[\\/]src[\\/][^\\/]+\.ts$/.test(ts.getSourceFileOfNode(declaration).fileName),
   );
 
 export const inPackage = (node: ts.Node) =>
-  ts.getSourceFileOfNode(node).fileName.includes("/node_modules/");
+  /[\\/]node_modules[\\/]/.test(ts.getSourceFileOfNode(node).fileName);
 
 /** Whether a symbol is declared in TypeScript's lib files. */
 export const inLibrary = (reader: Reader, symbol: ts.Symbol | undefined) =>

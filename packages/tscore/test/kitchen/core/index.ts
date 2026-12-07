@@ -185,7 +185,32 @@ export async function cached(): Promise<string> {
   stop();
   await new Promise<void>((done) => setTimeout(done, 100));
   const collected = queries.getQueryCache().find({ queryKey: ["loads"] }) === undefined;
-  return `${first} ${second} ${third} ${retried} ${seen.join(",")} ${collected ? "collected" : "kept"}`;
+  // Only a wrong abort shows, so each host's expected line stays the same.
+  const aborted = await abortedFetches();
+  return `${first} ${second} ${third} ${retried} ${seen.join(",")} ${collected ? "collected" : "kept"}${aborted}`;
+}
+
+/** The platform's AbortController stopping tscore's fetch, before it's sent and while it's out. */
+async function abortedFetches(): Promise<string> {
+  const early = new AbortController();
+  let heard = 0;
+  early.signal.addEventListener("abort", () => heard++, { once: true });
+  early.abort();
+  early.abort();
+  const before = await fetch("https://example.com/api", { signal: early.signal }).then(
+    () => "sent",
+    (error: unknown) => String(error),
+  );
+  const late = new AbortController();
+  const sent = fetch("https://example.com/api", { signal: late.signal });
+  late.abort(new Error("stopped"));
+  const during = await sent.then(
+    () => "sent",
+    (error: unknown) => String(error),
+  );
+  return heard === 1 && before.startsWith("AbortError") && during === "Error: stopped"
+    ? ""
+    : ` abort ${heard} ${before} ${during}`;
 }
 
 /** crypto.subtle against known answers: digests, HMAC, AES-GCM, PBKDF2, HKDF, ECDSA, ECDH, Ed25519, X25519 and RSA. */

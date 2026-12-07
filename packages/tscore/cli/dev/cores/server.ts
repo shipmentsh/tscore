@@ -36,6 +36,9 @@ function opened(socket: Socket) {
     const end = first.indexOf("\n");
     if (end < 0 && first.length < 65536) return;
     socket.off("data", read);
+    // Lines sent with the first wait for attach, which reads them once it listens.
+    socket.pause();
+    if (end >= 0 && end < first.length - 1) socket.unshift(first.slice(end + 1));
     const request = requestIn(first.slice(0, Math.max(end, 0)));
     if (request?.attach) void attach(request.attach, socket);
     else if (request?.ask)

@@ -1,9 +1,16 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use glib::translate::IntoGlib;
 use soup::prelude::*;
 
 use super::{on_main, origin, session, soup_message};
 use crate::encode;
 use crate::engine::{Engine, Outgoing};
+
+thread_local! {
+    static FETCHES: RefCell<HashMap<(u32, i64), glib::JoinHandle<()>>> = RefCell::new(HashMap::new());
+}
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,22 +30,54 @@ impl Engine {
     pub(super) fn fetch(&self, mut message: Outgoing) {
         let Some(address) = self.granted_url("net.fetch", &mut message) else { return };
         let engine = self.clone();
+        let key = (self.generation, message.id);
         on_main(move || {
-            glib::spawn_future_local(async move { engine.fetch_on_main(address, message).await });
+            // Recorded before the future first runs, so a cancel right after always finds it.
+            let fetch = glib::spawn_future_local(async move {
+                engine.fetch_on_main(address, message).await;
+                FETCHES.with_borrow_mut(|fetches| fetches.remove(&key));
+            });
+            FETCHES.with_borrow_mut(|fetches| fetches.insert(key, fetch));
         });
     }
 
-    /// Follows redirects itself, not libsoup, so each hop is checked against the grants. A 301, 302 or 303 turns any
-    /// method but GET and HEAD into a GET without its body, and a hop to another origin drops Authorization, as fetch does.
+    /// Drops the fetch's future, which cancels its request; it answers no one.
+    pub(super) fn cancel_fetch(&self, target: i64) {
+        let key = (self.generation, target);
+        on_main(move || {
+            if let Some(fetch) = FETCHES.with_borrow_mut(|fetches| fetches.remove(&key)) {
+                fetch.abort();
+            }
+        });
+    }
+
+    pub(super) fn cancel_old_fetches(&self) {
+        let running = self.generation;
+        on_main(move || {
+            let stale: Vec<_> = FETCHES.with_borrow_mut(|fetches| fetches.extract_if(|(generation, _), _| *generation != running).collect());
+            for (_, fetch) in stale {
+                fetch.abort();
+            }
+        });
+    }
+
+    /// Follows redirects itself, not libsoup, so each hop is checked against the grants. As fetch does, 301 and 302 after a
+    /// POST, and 303 after anything but GET or HEAD, become a GET without its body or body headers, and once a hop leaves
+    /// the first origin, credentials stay behind.
     async fn fetch_on_main(self, mut address: String, message: Outgoing) {
         let id = message.id;
         let asked = message.method.as_deref().unwrap_or("GET").to_ascii_uppercase();
         let mut method = asked.clone();
         let first = origin(&address);
+        let mut crossed = false;
         let sent = message.bytes.as_deref().map(glib::base64_decode).or(message.body.map(String::into_bytes));
         for hops in 0.. {
-            let same_origin = origin(&address) == first;
-            let headers: Vec<_> = message.headers.iter().filter(|(name, _)| same_origin || !name.eq_ignore_ascii_case("authorization")).cloned().collect();
+            let dropped = |name: &str| {
+                let name = name.to_ascii_lowercase();
+                (crossed && ["authorization", "cookie", "proxy-authorization"].contains(&name.as_str()))
+                    || (method != asked && ["content-type", "content-length", "content-encoding", "content-language", "content-location"].contains(&name.as_str()))
+            };
+            let headers: Vec<_> = message.headers.iter().filter(|(name, _)| !dropped(name)).cloned().collect();
             let Some(request) = soup_message(&method, &address, &headers) else {
                 return self.refuse(id, "invalid", &format!("{address} isn't a URL"));
             };
@@ -60,9 +99,10 @@ impl Engine {
                     return self.refuse(id, "invalid", &format!("{location} isn't a URL"));
                 };
                 let Some(next) = self.checked_url(id, "net.fetch", &next) else { return };
-                if matches!(status, 301..=303) && method != "GET" && method != "HEAD" {
+                if (status == 303 && method != "GET" && method != "HEAD") || (status <= 302 && method == "POST") {
                     method = "GET".into();
                 }
+                crossed |= origin(&next) != first;
                 address = next;
                 continue;
             }
@@ -70,8 +110,9 @@ impl Engine {
             if let Some(received) = request.response_headers() {
                 received.foreach(|name, value| headers.push((name.to_string(), value.to_string())));
             }
+            // As fetch decodes text: strip a leading UTF-8 byte order mark.
             let (body, bytes) = match std::str::from_utf8(&bytes) {
-                Ok(text) => (Some(text.to_string()), None),
+                Ok(text) => (Some(text.strip_prefix('\u{feff}').unwrap_or(text).to_string()), None),
                 Err(_) => (None, Some(glib::base64_encode(&bytes).into())),
             };
             let fetched = Fetched { status, status_text: request.reason_phrase().map(String::from).unwrap_or_default(), url: address, headers, body, bytes };

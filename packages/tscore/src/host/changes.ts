@@ -17,7 +17,10 @@ export function listen(path: string, listener: () => void): void {
 }
 
 export function unlisten(path: string, listener: () => void): void {
-  listeners.get(path)?.delete(listener);
+  const set = listeners.get(path);
+  if (set === undefined) return;
+  set.delete(listener);
+  if (set.size === 0) listeners.delete(path);
 }
 
 /** A write to the database at `path`, by this core or by another tab. */

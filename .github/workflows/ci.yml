@@ -60,6 +60,7 @@ jobs:
         with: { scriptc: false }
       - run: bun run check
       - run: bun run test
+      - run: node packages/tscore/test/pack.ts
 
   apple:
     needs: changes

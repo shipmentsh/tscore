@@ -10,8 +10,8 @@ extension IO {
       switch message.op {
       case "sqlite.open":
         let path = message.path ?? ""
-        guard grants.allows("sqlite.open", path) else { return refuse(id, "refused", grants.missing("sqlite.open", path)) }
         let file = try appFile(path)
+        guard grants.allows("sqlite.open", path) else { return refuse(id, "refused", grants.missing("sqlite.open", path)) }
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         answer(id, String(try open(file)))
       case "sqlite.exec":
@@ -22,6 +22,12 @@ extension IO {
         let db = try database(message)
         _ = try rows(db, message)
         answer(id, json(RunResult(changes: Int(sqlite3_changes(db)), lastInsertRowid: sqlite3_last_insert_rowid(db))))
+      case "sqlite.get":
+        if let first = try rows(try database(message), message, limit: 1).first {
+          answer(id, json(first))
+        } else {
+          answer(id, "null")
+        }
       case "sqlite.all":
         answer(id, json(try rows(try database(message), message)))
       default:
@@ -53,7 +59,7 @@ extension IO {
     return db
   }
 
-  private func rows(_ db: OpaquePointer, _ message: Outgoing) throws -> [[String: SQLValue]] {
+  private func rows(_ db: OpaquePointer, _ message: Outgoing, limit: Int? = nil) throws -> [[String: SQLValue]] {
     var statement: OpaquePointer?
     guard sqlite3_prepare_v2(db, message.sql ?? "", -1, &statement, nil) == SQLITE_OK, let statement else { throw SQLiteError(db) }
     defer { sqlite3_finalize(statement) }
@@ -64,6 +70,7 @@ extension IO {
       if step == SQLITE_DONE { return result }
       guard step == SQLITE_ROW else { throw SQLiteError(db) }
       result.append(row(statement))
+      if let limit, result.count >= limit { return result }
     }
   }
 

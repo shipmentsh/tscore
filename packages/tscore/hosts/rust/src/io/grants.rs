@@ -10,8 +10,8 @@ impl Grants {
 
     /// A URL grant covers that URL, the paths under it, and its query strings, never a path that climbs out with `..`.
     pub(crate) fn allows_url(&self, kind: &str, url: &str) -> bool {
-        let path = url.split(['?', '#']).next().unwrap_or_default().to_ascii_lowercase().replace("%2e", ".");
-        if path.split('/').skip(3).any(|part| part == "." || part == "..") {
+        let path = url.split(['?', '#']).next().unwrap_or_default().to_ascii_lowercase().replace("%2e", ".").replace("%2f", "/").replace("%5c", "/").replace('\\', "/");
+        if path.split('/').skip(3).any(|part| matches!(part.split(';').next(), Some("." | ".."))) {
             return false;
         }
         self.0.iter().filter_map(|line| line.strip_prefix(kind)?.strip_prefix(' ')).any(|prefix| {

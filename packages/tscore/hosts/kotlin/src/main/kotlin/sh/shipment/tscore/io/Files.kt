@@ -60,11 +60,11 @@ internal fun File.writeAtomically(text: String) = writeAtomically(text.encodeToB
 internal fun IO.appFile(path: String): File? {
   if (!path.startsWith("app:/")) return null
   val relative = path.removePrefix("app:/")
-  if (relative.split("/").any { it == "" || it == "." || it == ".." }) return null
+  if (relative.split("/").any { it == "" || it == "." || it == ".." || '\\' in it || '\u0000' in it || ':' in it }) return null
   return File(home, "files/$relative")
 }
 
-internal fun IO.refuseInvalid(id: Int, path: String) = refuse(id, "invalid", "$path must start with app:/ and have no empty, . or .. segment")
+internal fun IO.refuseInvalid(id: Int, path: String) = refuse(id, "invalid", "$path must start with app:/ and have no empty, . or .. segment, and no :, \\ or NUL")
 
 /** One at a time and in order, off the core's thread, so a write never races another and a read sees what was written before it. */
 private val fileWork = Dispatchers.IO.limitedParallelism(1)
@@ -73,7 +73,8 @@ private val fileWork = Dispatchers.IO.limitedParallelism(1)
 internal fun IO.file(id: Int, message: Outgoing) {
   val path = message.path ?: ""
   val file = appFile(path) ?: return refuseInvalid(id, path)
-  if (!grants.allowsFolder("files.keep", path)) return refuse(id, "refused", grants.missing("files.keep", path.substringBeforeLast('/')))
+  val folder = path.substringBeforeLast('/').let { if (it == "app:") "app:/" else it }
+  if (!grants.allowsFolder("files.keep", path)) return refuse(id, "refused", grants.missing("files.keep", folder))
   engine.scope.launch(fileWork) {
     try {
       answer(id, true, fileAnswer(file, message))

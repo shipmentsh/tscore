@@ -8,10 +8,10 @@ struct Grants: Sendable {
     self.lines = Set(lines)
   }
 
-  /// A URL grant covers that URL, the paths under it, and its query strings, never a path that climbs out with `..`.
+  /// A URL grant covers that URL, the paths under it, and its query strings, never a path that climbs out with `..`, `..;` among them.
   func allowsURL(_ kind: String, _ url: String) -> Bool {
     let path = url.prefix { $0 != "?" && $0 != "#" }
-    if path.range(of: #"/(%2e|\.){1,2}(/|$)"#, options: [.regularExpression, .caseInsensitive]) != nil { return false }
+    if path.range(of: #"(?:/|%2f|\\|%5c)(?:%2e|\.){1,2}(?:[/\\;]|%2f|%5c|$)"#, options: [.regularExpression, .caseInsensitive]) != nil { return false }
     return lines.contains { line in
       guard line.hasPrefix("\(kind) ") else { return false }
       let prefix = String(line.dropFirst(kind.count + 1))

@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["cli", "src", "test/*.ts", "vite.config.ts"]
+  "include": ["cli", "src", "test/*.ts", "pack-exports.ts", "vite.config.ts"]
 }

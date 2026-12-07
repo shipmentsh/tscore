@@ -15,7 +15,10 @@ function secretsKey(): Promise<CryptoKey> {
       "decrypt",
     ]);
     return (await add("keys", "secrets", made)) as CryptoKey;
-  })();
+  })().catch((error: unknown) => {
+    key = null;
+    throw error;
+  });
   return key;
 }
 

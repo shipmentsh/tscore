@@ -71,7 +71,7 @@ function connect(app: App, socket: Socket, core: Core) {
       lines.filter((line) => !swapped(app, line, swapping)),
     );
   }
-  socket.on("data", read);
+  socket.on("data", read).resume();
   socket.on("close", () => closed(connection));
   prepare();
   if (!cores.reloading.has(app.id)) {

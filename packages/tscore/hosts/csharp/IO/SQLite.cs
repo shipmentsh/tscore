@@ -42,6 +42,9 @@ internal sealed partial class IO
         var db = Database(message).Handle;
         Answer(id, true, Json(new RunResult(raw.sqlite3_changes(db), raw.sqlite3_last_insert_rowid(db))));
         break;
+      case "sqlite.get":
+        Answer(id, true, FirstRow(message));
+        break;
       case "sqlite.all":
         Answer(id, true, Rows(message));
         break;
@@ -130,6 +133,17 @@ internal sealed partial class IO
   /// <summary>How much of the text a quote or comment runs through: up to its end, or all of it.</summary>
   private static int Through(ReadOnlySpan<char> text, string end) => text.IndexOf(end) is var at and >= 0 ? at + end.Length : text.Length;
 
+  /// <summary>The query's first row as a JSON object, or "null" when there are none.</summary>
+  private string FirstRow(Outgoing message)
+  {
+    using var reader = Command(message).ExecuteReader();
+    if (!reader.Read()) return "null";
+    var buffer = new ArrayBufferWriter<byte>();
+    using (var json = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+      WriteRow(json, reader);
+    return Encoding.UTF8.GetString(buffer.WrittenSpan);
+  }
+
   /// <summary>The query's rows as a JSON array of objects, blobs as {"bytes": base64}.</summary>
   private string Rows(Outgoing message)
   {
@@ -138,30 +152,32 @@ internal sealed partial class IO
     using (var json = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
     {
       json.WriteStartArray();
-      while (reader.Read())
-      {
-        json.WriteStartObject();
-        for (var column = 0; column < reader.FieldCount; column++)
-        {
-          json.WritePropertyName(reader.GetName(column));
-          switch (reader.GetValue(column))
-          {
-            case long whole: json.WriteNumberValue(whole); break;
-            case double number: json.WriteNumberValue(number); break;
-            case string value: json.WriteStringValue(value); break;
-            case byte[] bytes:
-              json.WriteStartObject();
-              json.WriteBase64String("bytes", bytes);
-              json.WriteEndObject();
-              break;
-            default: json.WriteNullValue(); break;
-          }
-        }
-        json.WriteEndObject();
-      }
+      while (reader.Read()) WriteRow(json, reader);
       json.WriteEndArray();
     }
     return Encoding.UTF8.GetString(buffer.WrittenSpan);
+  }
+
+  private static void WriteRow(Utf8JsonWriter json, SqliteDataReader reader)
+  {
+    json.WriteStartObject();
+    for (var column = 0; column < reader.FieldCount; column++)
+    {
+      json.WritePropertyName(reader.GetName(column));
+      switch (reader.GetValue(column))
+      {
+        case long whole: json.WriteNumberValue(whole); break;
+        case double number: json.WriteNumberValue(number); break;
+        case string value: json.WriteStringValue(value); break;
+        case byte[] bytes:
+          json.WriteStartObject();
+          json.WriteBase64String("bytes", bytes);
+          json.WriteEndObject();
+          break;
+        default: json.WriteNullValue(); break;
+      }
+    }
+    json.WriteEndObject();
   }
 }
 

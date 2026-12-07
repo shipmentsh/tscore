@@ -1,7 +1,8 @@
 // Bytes on the host wire: JSON carries them as base64, written out here so a compiled core needs nothing from the
 // platform for it.
 const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-const values = new Map<string, number>(letters.split("").map((letter, index) => [letter, index]));
+const values = new Int8Array(128).fill(-1);
+for (let i = 0; i < letters.length; i++) values[letters.charCodeAt(i)] = i;
 
 export function toBase64(bytes: Uint8Array): string {
   let out = "";
@@ -17,14 +18,17 @@ export function toBase64(bytes: Uint8Array): string {
 }
 
 export function fromBase64(text: string): Uint8Array<ArrayBuffer> {
-  const clean = text.replace(/=+$/, "");
-  const bytes = new Uint8Array((clean.length * 3) >> 2);
+  const end = text.length - (text.endsWith("==") ? 2 : text.endsWith("=") ? 1 : 0);
+  if (end % 4 === 1 || (end < text.length && text.length % 4 !== 0))
+    throw new TypeError("Not valid base64 length");
+  const bytes = new Uint8Array(Math.floor((end * 3) / 4));
   let bits = 0;
   let count = 0;
   let at = 0;
-  for (const letter of clean) {
-    const value = values.get(letter);
-    if (value === undefined) throw new TypeError(`Not base64: ${JSON.stringify(letter)}`);
+  for (let i = 0; i < end; i++) {
+    const code = text.charCodeAt(i);
+    const value = code < 128 ? values[code]! : -1;
+    if (value < 0) throw new TypeError(`Not base64: ${JSON.stringify(text[i])}`);
     bits = (bits << 6) | value;
     count += 6;
     if (count >= 8) {

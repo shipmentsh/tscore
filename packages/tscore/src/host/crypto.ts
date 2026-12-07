@@ -22,9 +22,18 @@ export type CryptoRequest = {
   publicExponent?: string;
 };
 
-const { subtle } = globalThis.crypto;
 const bytes = (text: string | undefined): Uint8Array<ArrayBuffer> => fromBase64(text ?? "");
 const based = (buffer: ArrayBuffer): string => toBase64(new Uint8Array(buffer));
+
+function webSubtle(): SubtleCrypto {
+  const subtle = globalThis.crypto?.subtle;
+  if (subtle === undefined)
+    throw new CoreError(
+      "unsupported",
+      "crypto.subtle isn't available here (in a browser, HTTPS or localhost is required)",
+    );
+  return subtle;
+}
 
 /** The answer's value, as JSON text. */
 export async function answerCrypto(request: CryptoRequest): Promise<string> {
@@ -39,6 +48,7 @@ export async function answerCrypto(request: CryptoRequest): Promise<string> {
 }
 
 async function run(request: CryptoRequest): Promise<unknown> {
+  const subtle = webSubtle();
   const { name = "", hash = "" } = request;
   const key = request.key ?? {};
   switch (request.op) {
@@ -129,6 +139,7 @@ function importJwk(
   algorithm: ImportAlgorithm,
   usages: KeyUsage[],
 ): Promise<CryptoKey> {
+  const subtle = webSubtle();
   const partial =
     jwk.d !== undefined && (jwk.x === undefined || (jwk.kty === "EC" && jwk.y === undefined));
   return partial
@@ -136,7 +147,7 @@ function importJwk(
     : subtle.importKey("jwk", jwk, algorithm, false, usages);
 }
 
-type ImportAlgorithm = Parameters<typeof subtle.importKey>[2];
+type ImportAlgorithm = Parameters<SubtleCrypto["importKey"]>[2];
 
 function fromBase64url(text: string): Uint8Array<ArrayBuffer> {
   return fromBase64(text.replace(/-/g, "+").replace(/_/g, "/"));

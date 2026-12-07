@@ -57,7 +57,7 @@ function request(id: number, message: string): void {
 }
 
 /** A failed answer's {code, message}, or its text as the message when a host sent something else. */
-function hostError(value: string): CoreError {
+export function hostError(value: string): CoreError {
   try {
     const parsed = JSON.parse(value) as { code: string; message: string };
     return new CoreError(parsed.code, parsed.message);

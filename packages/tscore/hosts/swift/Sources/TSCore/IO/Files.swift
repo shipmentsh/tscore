@@ -10,7 +10,7 @@ extension IO {
     let file: URL
     do { file = try appFile(path) } catch let refusal as Refusal { return refuse(id, refusal.code, refusal.message) } catch { return refuse(id, "error", error.localizedDescription) }
     guard grants.allowsFolder("files.keep", path) else { return refuse(id, "refused", grants.missing("files.keep", folder(of: path))) }
-    fileQueue.async { [self] in
+    IO.fileQueue.async { [self] in
       do {
         answer(id, try self.file(message.op, file, message.data))
       } catch let refusal as Refusal {
@@ -47,6 +47,7 @@ extension IO {
   /// The folder a grant would name for the path.
   private func folder(of path: String) -> String {
     let folder = path.lastIndex(of: "/").map { String(path[..<$0]) } ?? ""
+    if folder == "app:" { return "app:/" }
     return folder.isEmpty ? path : folder
   }
 }

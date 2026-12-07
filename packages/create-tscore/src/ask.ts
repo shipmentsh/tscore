@@ -1,7 +1,7 @@
 import { multiselect, text } from "@clack/prompts";
 
 import { copy } from "./copy.ts";
-import { appId, names } from "./names.ts";
+import { appId, checkCrate, names } from "./names.ts";
 import { ALL, PLATFORMS } from "./platforms.ts";
 import type { Platform } from "./platforms.ts";
 import { asked, interactive, isEmpty, stop } from "./ui.ts";
@@ -50,5 +50,7 @@ export const ask = async (
   { id, platforms }: { id?: string; platforms?: string },
 ) => {
   const app = await askFolder(folder);
-  return { ...app, id: appId(id, app.name), picks: await askPlatforms(platforms) };
+  const picks = await askPlatforms(platforms);
+  checkCrate(app.name, picks);
+  return { ...app, id: appId(id, app.name), picks };
 };

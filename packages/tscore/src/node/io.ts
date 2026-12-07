@@ -17,6 +17,7 @@ export class IO {
   private options: NodeHostOptions;
   private receive: (json: string) => void;
   private timers = new Map<number, ReturnType<typeof setTimeout>>();
+  private fetches = new Map<number, AbortController>();
   /** On a later turn, as a native host's inbox would. */
   private readonly answer: Answer = (id, ok, value, more = false) => {
     const message = JSON.stringify(more ? { id, ok, value, more } : { id, ok, value });
@@ -48,6 +49,9 @@ export class IO {
       case "fetch":
         void this.fetch(id, message);
         return;
+      case "fetch.cancel":
+        this.fetches.get(message.target ?? 0)?.abort();
+        return;
       case "websocket.open": {
         const url = message.url ?? "";
         if (this.refused(id, needsURL(grants, "net.websocket", url))) return;
@@ -65,6 +69,7 @@ export class IO {
       }
       case "sqlite.exec":
       case "sqlite.run":
+      case "sqlite.get":
       case "sqlite.all":
       case "sqlite.close":
         return this.attempt(id, () => this.databases.run(message));
@@ -121,13 +126,21 @@ export class IO {
     this.host.fetched.push(url);
     const stub = stubbed(url, this.options.fetches);
     if (stub) return this.answer(id, stub.ok, stub.value);
+    const controller = new AbortController();
+    this.fetches.set(id, controller);
     this.host.inFlight += 1;
     try {
-      this.answer(id, true, await fromNetwork(url, message));
+      this.answer(
+        id,
+        true,
+        await fromNetwork(url, message, this.options.grants, controller.signal),
+      );
     } catch (error) {
+      if (controller.signal.aborted) return;
       const failed = networkFailure(error);
       this.refuse(id, failed.code, failed.message);
     } finally {
+      this.fetches.delete(id);
       this.host.inFlight -= 1;
     }
   }

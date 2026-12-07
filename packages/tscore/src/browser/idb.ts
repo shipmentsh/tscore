@@ -6,17 +6,24 @@ const memory = new Map<Store, Map<string, unknown>>();
 
 function database(): Promise<IDBDatabase | null> {
   opened ??= new Promise((resolve) => {
-    const request = indexedDB.open("tscore", 1);
-    request.onupgradeneeded = () => {
-      for (const store of ["kv", "secrets", "keys"]) request.result.createObjectStore(store);
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => {
+    const fallback = () => {
       console.warn(
         "tscore: IndexedDB isn't available here, so kv and secrets last until the page closes",
       );
       resolve(null);
     };
+    let request: IDBOpenDBRequest;
+    try {
+      if (typeof indexedDB === "undefined") return fallback();
+      request = indexedDB.open("tscore", 1);
+    } catch {
+      return fallback();
+    }
+    request.onupgradeneeded = () => {
+      for (const store of ["kv", "secrets", "keys"]) request.result.createObjectStore(store);
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = fallback;
   });
   return opened;
 }
@@ -34,6 +41,13 @@ function done<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
+function committed(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error("IndexedDB transaction aborted"));
+  });
+}
+
 export async function get(store: Store, key: string): Promise<unknown> {
   const db = await database();
   if (db === null) return inMemory(store).get(key);
@@ -43,7 +57,11 @@ export async function get(store: Store, key: string): Promise<unknown> {
 export async function put(store: Store, key: string, value: unknown): Promise<void> {
   const db = await database();
   if (db === null) inMemory(store).set(key, value);
-  else await done(db.transaction(store, "readwrite").objectStore(store).put(value, key));
+  else {
+    const tx = db.transaction(store, "readwrite");
+    tx.objectStore(store).put(value, key);
+    await committed(tx);
+  }
 }
 
 /** Puts the value only when the key has none, and gives the value the key holds after. */
@@ -54,7 +72,9 @@ export async function add(store: Store, key: string, value: unknown): Promise<un
     return inMemory(store).get(key);
   }
   try {
-    await done(db.transaction(store, "readwrite").objectStore(store).add(value, key));
+    const tx = db.transaction(store, "readwrite");
+    tx.objectStore(store).add(value, key);
+    await committed(tx);
     return value;
   } catch {
     return await get(store, key);
@@ -64,7 +84,11 @@ export async function add(store: Store, key: string, value: unknown): Promise<un
 export async function remove(store: Store, key: string): Promise<void> {
   const db = await database();
   if (db === null) inMemory(store).delete(key);
-  else await done(db.transaction(store, "readwrite").objectStore(store).delete(key));
+  else {
+    const tx = db.transaction(store, "readwrite");
+    tx.objectStore(store).delete(key);
+    await committed(tx);
+  }
 }
 
 export async function keys(store: Store): Promise<string[]> {

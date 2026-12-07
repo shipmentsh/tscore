@@ -9,6 +9,8 @@
 # or which it fetches. With TSCORE_SCRIPTC_PREBUILT_ONLY set, as tscore's builds do when scriptc is missing or older than
 # the patches, it stops where it would build from source.
 set -eu
+# Globs sort the same everywhere, so the patches hash the same as the CLI's sorted list.
+export LC_ALL=C
 : "${1:?usage: setup.sh <folder>}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 VERSION=v0.5.1

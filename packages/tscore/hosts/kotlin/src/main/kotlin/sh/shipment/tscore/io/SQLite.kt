@@ -30,8 +30,8 @@ internal fun IO.sqlite(id: Int, message: Outgoing) {
     when (message.op) {
       "sqlite.open" -> {
         val path = message.path ?: ""
-        if (!grants.allows("sqlite.open", path)) return refuse(id, "refused", grants.missing("sqlite.open", path))
         val file = appFile(path) ?: return refuseInvalid(id, path)
+        if (!grants.allows("sqlite.open", path)) return refuse(id, "refused", grants.missing("sqlite.open", path))
         file.parentFile?.mkdirs()
         databases[++lastDatabase] = driver.open(file.path)
         answer(id, true, lastDatabase.toString())
@@ -42,6 +42,7 @@ internal fun IO.sqlite(id: Int, message: Outgoing) {
         answer(id, true, "null")
       }
       "sqlite.run" -> answer(id, true, Engine.json.encodeToString(RunResult.serializer(), runStatement(database(message), message)))
+      "sqlite.get" -> answer(id, true, rows(database(message), message, limit = 1).firstOrNull()?.toString() ?: "null")
       "sqlite.all" -> answer(id, true, rows(database(message), message).toString())
       else -> {
         databases.remove(message.db)?.close()
@@ -63,9 +64,10 @@ private fun runStatement(db: SQLiteConnection, message: Outgoing): RunResult {
   return db.prepare("select changes(), last_insert_rowid()").use { it.step(); RunResult(it.getLong(0), it.getLong(1)) }
 }
 
-private fun rows(db: SQLiteConnection, message: Outgoing) = db.prepare(message.sql ?: "").use { statement ->
+private fun rows(db: SQLiteConnection, message: Outgoing, limit: Int? = null) = db.prepare(message.sql ?: "").use { statement ->
   bindAll(statement, message)
   val names = statement.getColumnNames()
+  var count = 0
   buildJsonArray {
     while (statement.step()) {
       addJsonObject {
@@ -79,6 +81,8 @@ private fun rows(db: SQLiteConnection, message: Outgoing) = db.prepare(message.s
           })
         }
       }
+      count += 1
+      if (limit != null && count >= limit) break
     }
   }
 }

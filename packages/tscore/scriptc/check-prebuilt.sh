@@ -3,6 +3,8 @@
 # never sends anyone to a 35 to 40 minute build from source. With --tag, prints the release they're on instead, which
 # the scriptc workflow makes.
 set -eu
+# Globs sort the same everywhere, so the patches hash the same as the CLI's sorted list.
+export LC_ALL=C
 HERE="$(cd "$(dirname "$0")" && pwd)"
 VERSION="$(sed -n 's/^VERSION=//p' "$HERE/setup.sh")"
 PATCHED="$(cat "$HERE"/patches/*.patch | if command -v shasum >/dev/null; then shasum -a 256; else sha256sum; fi | cut -c1-12)"

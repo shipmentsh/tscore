@@ -2,6 +2,7 @@
 // implementation the app provided, or else sends each call to the host, as a compiled core does.
 import { startWebHost } from "./browser/host.ts";
 import { nativeCall, nativeNotice, nativeStream, type State } from "./index.ts";
+import { encode } from "./state.ts";
 
 export * from "./index.ts";
 
@@ -29,7 +30,7 @@ function forward(name: string, method: string, args: unknown[]): unknown {
   const implementation = provided.get(name) as
     | Record<string, (...args: unknown[]) => unknown>
     | undefined;
-  if (implementation?.[method]) return implementation[method](...args);
+  if (typeof implementation?.[method] === "function") return implementation[method](...args);
   const json = JSON.stringify(args.map((arg) => arg ?? null));
   const kind = kinds.get(name)?.[method];
   if (kind === "stream")
@@ -55,10 +56,16 @@ export function keptOnWeb(name: string, value: State<unknown>): void {
   try {
     const saved = localStorage.getItem(key);
     if (saved !== null) value.set(JSON.parse(saved));
-    value.subscribe(() => localStorage.setItem(key, JSON.stringify(value.get())));
   } catch (error) {
-    console.warn(`tscore: ${name} isn't kept on this page: ${String(error)}`);
+    console.warn(`tscore: ${name} couldn't be restored on this page: ${String(error)}`);
   }
+  value.subscribe(() => {
+    try {
+      localStorage.setItem(key, encode(value.get()));
+    } catch (error) {
+      console.warn(`tscore: ${name} isn't kept on this page: ${String(error)}`);
+    }
+  });
 }
 
 // A compiled core, and tscore dev in Node, bring their own host.

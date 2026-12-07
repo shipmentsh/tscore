@@ -16,6 +16,7 @@ extension IO {
     let address = message.url ?? ""
     let redirects = Redirects(grants: grants)
     let task = engine.handlers.session.dataTask(with: request) { [self] data, response, error in
+      guard lock.withLock({ fetches.removeValue(forKey: id) != nil }) else { return }
       if let refused = redirects.refused { return refuse(id, "refused", grants.missing("net.fetch", origin(refused))) }
       if redirects.exceeded { return refuse(id, "error", "\(address) redirected more than 20 times") }
       if let error { return refuse(id, failureCode(error), error.localizedDescription) }
@@ -29,7 +30,13 @@ extension IO {
       answer(id, json(fetched))
     }
     task.delegate = redirects
+    lock.withLock { fetches[id] = task }
     task.resume()
+  }
+
+  func cancelFetch(_ target: Int) {
+    let task = lock.withLock { fetches.removeValue(forKey: target) }
+    task?.cancel()
   }
 
   private func failureCode(_ error: any Error) -> String {
@@ -52,7 +59,8 @@ extension IO {
 }
 
 /// Follows a redirect only to a URL the grants allow, at most 20 of them. Any other ends the fetch refused, as a request
-/// for it would be. Once a hop leaves the first origin, Authorization stays behind.
+/// for it would be. Each hop is the first request again, changed as fetch changes it: 301 and 302 after a POST, and 303
+/// after anything but GET or HEAD, become a GET without a body, and once a hop leaves the first origin, credentials stay behind.
 private final class Redirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
   private let grants: Grants
   private let lock = NSLock()
@@ -60,6 +68,7 @@ private final class Redirects: NSObject, URLSessionTaskDelegate, @unchecked Send
   private var tooMany = false
   private var hops = 0
   private var crossed = false
+  private var toGet = false
 
   init(grants: Grants) {
     self.grants = grants
@@ -70,24 +79,30 @@ private final class Redirects: NSObject, URLSessionTaskDelegate, @unchecked Send
   var exceeded: Bool { lock.withLock { tooMany } }
 
   func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
-    guard let url = request.url?.standardized, grants.allowsURL("net.fetch", url.absoluteString) else {
+    guard let url = request.url?.standardized, grants.allowsURL("net.fetch", url.absoluteString), var next = task.originalRequest else {
       lock.withLock { to = request.url?.absoluteString ?? "" }
       task.cancel()
       return completionHandler(nil)
     }
-    let (over, drop) = lock.withLock {
+    let (over, get, drop) = lock.withLock {
       hops += 1
       tooMany = hops > 20
-      crossed = crossed || !Redirects.sameOrigin(url, task.originalRequest?.url)
-      return (tooMany, crossed)
+      crossed = crossed || !Redirects.sameOrigin(url, next.url)
+      let method = toGet ? "GET" : next.httpMethod ?? "GET"
+      toGet = toGet || (response.statusCode == 303 && method != "GET" && method != "HEAD") || (response.statusCode <= 302 && method == "POST")
+      return (tooMany, toGet, crossed)
     }
     if over {
       task.cancel()
       return completionHandler(nil)
     }
-    var next = request
-    next.httpShouldHandleCookies = false
-    if drop { next.setValue(nil, forHTTPHeaderField: "Authorization") }
+    next.url = request.url
+    if get {
+      next.httpMethod = "GET"
+      next.httpBody = nil
+      for name in ["Content-Type", "Content-Length", "Content-Encoding", "Content-Language", "Content-Location"] { next.setValue(nil, forHTTPHeaderField: name) }
+    }
+    if drop { for name in ["Authorization", "Cookie", "Proxy-Authorization"] { next.setValue(nil, forHTTPHeaderField: name) } }
     completionHandler(next)
   }
 

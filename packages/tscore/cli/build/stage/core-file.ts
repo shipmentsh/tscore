@@ -17,10 +17,11 @@ export function stagedFile(
   program: ts.Program,
   checker: ts.TypeChecker,
   natives: ReturnType<typeof nativeCalls>,
+  tscore: string = "tscore",
 ): { text: string; suffix: string | undefined } {
   const used = webNamesIn(file, program, checker);
   let text = file.text;
-  let suffix = used.length > 0 ? `\n;import { ${used.join(", ")} } from "tscore/web";\n` : "";
+  let suffix = used.length > 0 ? `\n;import { ${used.join(", ")} } from "${tscore}/web";\n` : "";
   const start = (node: ts.Node) => ts.tokenStartOfNode(node);
   const forwarded = natives
     .filter((call) => call.file === file.fileName)

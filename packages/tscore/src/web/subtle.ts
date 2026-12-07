@@ -263,6 +263,8 @@ async function generateKey(
   const { name } = given;
   if (name === "HMAC" || name === "AES-GCM") {
     const length = given.number("length") ?? (name === "HMAC" ? blockBits(given.hash()) : 0);
+    if (name === "AES-GCM" ? ![128, 192, 256].includes(length) : length <= 0 || length % 8 !== 0)
+      throw new SubtleError("OperationError", `${name} can't make a key of ${length} bits`);
     const jwk: JsonWebKey = {
       kty: "oct",
       k: toBase64url(globalThis.crypto.getRandomValues(new Uint8Array(length / 8))),
@@ -484,6 +486,8 @@ async function derive(
 ): Promise<Uint8Array<ArrayBuffer>> {
   const { name } = given;
   usable(key, name, usage);
+  if (length !== null && length < 0)
+    throw new SubtleError("OperationError", "A length can't be negative");
   if (length !== null && length % 8 !== 0) throw notSupported("Lengths are whole bytes here");
   if (name === "PBKDF2") {
     if (length === null) throw new SubtleError("OperationError", "PBKDF2 needs a length");

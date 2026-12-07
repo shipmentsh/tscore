@@ -33,5 +33,6 @@ target/
 
 # Copied in by npm pack
 /packages/tscore/README.md
+/packages/tscore/.package.json.bak
 # Copied in by npm pack, and removed after
 /packages/create-tscore/starters/

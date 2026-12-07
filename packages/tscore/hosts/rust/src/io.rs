@@ -1,5 +1,5 @@
-//! The core's I/O. Requests arrive on the core's thread: SQLite and files are handled there, network and secrets on
-//! GLib's main loop. Answers go back through the engine's inbox.
+//! The core's I/O. Requests arrive on the core's thread: SQLite is handled there, files on one worker thread in the
+//! order asked, network and secrets on GLib's main loop. Answers go back through the engine's inbox.
 
 mod crypto;
 mod fetch;
@@ -43,22 +43,24 @@ impl Engine {
             "timer" => self.start_timer(id, message.ms.unwrap_or(0.0)),
             "cancel" => self.cancel_timer(message.target.unwrap_or(0)),
             "fetch" => self.fetch(message),
+            "fetch.cancel" => self.cancel_fetch(message.target.unwrap_or(0)),
             "websocket.open" => self.open_socket(message),
             "websocket.send" => self.on_socket(message.socket, move |socket| socket.send_text(message.data.as_deref().unwrap_or(""))),
             "websocket.close" => self.on_socket(message.socket, move |socket| socket.close(message.code.unwrap_or(1000), message.reason.as_deref())),
-            "sqlite.open" | "sqlite.exec" | "sqlite.run" | "sqlite.all" | "sqlite.close" => self.sqlite(message),
+            "sqlite.open" | "sqlite.exec" | "sqlite.run" | "sqlite.get" | "sqlite.all" | "sqlite.close" => self.sqlite(message),
             "secret.get" | "secret.set" | "secret.delete" => self.secret(message),
             "kv.get" | "kv.set" | "kv.delete" | "kv.keys" => self.key_value(&message),
-            "file.read" | "file.write" | "file.list" | "file.delete" => self.file(&message),
+            "file.read" | "file.write" | "file.list" | "file.delete" => self.file(message),
             "crypto.digest" | "crypto.hmac" | "crypto.encrypt" | "crypto.decrypt" | "crypto.pbkdf2" | "crypto.generate" | "crypto.sign" | "crypto.verify" | "crypto.derive" => self.crypto(message),
             "log" => self.log(message.level.as_deref().unwrap_or("info"), message.message.as_deref().unwrap_or("")),
             op => self.refuse(id, "invalid", &format!("The host has no handler for {op}")),
         }
     }
 
-    /// A dev reload: the old core's timers, sockets and databases end, while its thread is stopped.
+    /// A dev reload: the old core's timers, fetches, sockets and databases end, while its thread is stopped.
     pub(crate) fn stop_io(&self) {
         self.stop_timers();
+        self.cancel_old_fetches();
         self.shared.io.databases.lock().unwrap().clear();
         self.close_old_sockets();
     }

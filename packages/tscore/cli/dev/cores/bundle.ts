@@ -56,6 +56,9 @@ async function writeBundle(file: string) {
         "tscore/web": web,
         "tscore/native": join(start.source, "native.ts"),
         tscore: join(stage, "tscore.ts"),
+        "@shipmentsh/tscore/web": web,
+        "@shipmentsh/tscore/native": join(start.source, "native.ts"),
+        "@shipmentsh/tscore": join(stage, "tscore.ts"),
       },
     },
     transform: {

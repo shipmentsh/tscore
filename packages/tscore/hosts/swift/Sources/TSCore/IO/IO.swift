@@ -11,10 +11,11 @@ final class IO: @unchecked Sendable {
   let timerQueue = DispatchQueue(label: "tscore.timers")
   /// Keychain calls can wait on a system prompt, so they run here rather than on the core's thread.
   let secretQueue = DispatchQueue(label: "tscore.secrets")
-  /// Files can be large, so they're read and written here, in the order the core asked.
-  let fileQueue = DispatchQueue(label: "tscore.files")
+  /// Files can be large, so they're read and written here, in the order the cores asked, a reloaded one's too.
+  static let fileQueue = DispatchQueue(label: "tscore.files")
   // Guarded by lock.
   var timers: [Int: DispatchSourceTimer] = [:]
+  var fetches: [Int: URLSessionDataTask] = [:]
   var sockets: [Int: URLSessionWebSocketTask] = [:]
   // On the core's thread.
   var databases: [Int: OpaquePointer] = [:]
@@ -35,16 +36,18 @@ final class IO: @unchecked Sendable {
     engine.refuse(id, code: code, message: message, generation: generation)
   }
 
-  /// Cancels its timers and sockets and closes its databases, for a dev reload. Requests still running answer no one.
+  /// Cancels its timers, fetches and sockets and closes its databases, for a dev reload. Requests still running answer no one.
   func stop() {
-    let (timers, sockets) = lock.withLock {
+    let (timers, fetches, sockets) = lock.withLock {
       defer {
         self.timers.removeAll()
+        self.fetches.removeAll()
         self.sockets.removeAll()
       }
-      return (self.timers, self.sockets)
+      return (self.timers, self.fetches, self.sockets)
     }
     timers.values.forEach { $0.cancel() }
+    fetches.values.forEach { $0.cancel() }
     sockets.values.forEach { $0.cancel(with: .goingAway, reason: nil) }
     databases.values.forEach { sqlite3_close($0) }
     databases.removeAll()
@@ -56,10 +59,11 @@ final class IO: @unchecked Sendable {
     case "timer": startTimer(id, ms: message.ms ?? 0)
     case "cancel": cancelTimer(message.target ?? 0)
     case "fetch": fetch(id, message)
+    case "fetch.cancel": cancelFetch(message.target ?? 0)
     case "websocket.open": openSocket(id, message)
     case "websocket.send": sendOnSocket(message)
     case "websocket.close": closeSocket(message)
-    case "sqlite.open", "sqlite.exec", "sqlite.run", "sqlite.all", "sqlite.close": sqlite(id, message)
+    case "sqlite.open", "sqlite.exec", "sqlite.run", "sqlite.get", "sqlite.all", "sqlite.close": sqlite(id, message)
     case "secret.get", "secret.set", "secret.delete": secretQueue.async { self.secret(id, message) }
     case "kv.get", "kv.set", "kv.delete", "kv.keys": keyValue(id, message)
     case "file.read", "file.write", "file.list", "file.delete": file(id, message)
@@ -126,11 +130,11 @@ final class IO: @unchecked Sendable {
     return (name, Data(contents[(newline + 1 + length)...]))
   }
 
-  /// The file an app:/ path names, in the core's files folder. Each part after app:/ must be a name, not empty, . or ..
+  /// The file an app:/ path names, in the core's files folder. Each part after app:/ must be a name: not empty, . or .., and without :, \ or NUL.
   func appFile(_ path: String) throws -> URL {
     let parts = path.hasPrefix("app:/") ? path.dropFirst(5).split(separator: "/", omittingEmptySubsequences: false) : []
-    guard !parts.isEmpty, !parts.contains(where: { ["", ".", ".."].contains($0) }) else {
-      throw Refusal(code: "invalid", message: "\(path) must start with app:/ and have no empty, . or .. parts")
+    guard !parts.isEmpty, !parts.contains(where: { ["", ".", ".."].contains($0) || $0.contains("\\") || $0.contains("\0") || $0.contains(":") }) else {
+      throw Refusal(code: "invalid", message: "\(path) must start with app:/ and have no empty, . or .. parts, and no :, \\ or NUL")
     }
     return engine.folder.appending(path: "files").appending(path: String(path.dropFirst(5)))
   }

@@ -28,10 +28,10 @@
       },
       "dependencies": {
         "@scriptc/threads": "0.5.1",
-        "@sqlite.org/sqlite-wasm": "3.54.1-build1",
         "tsc-ts": "0.1.5",
       },
       "devDependencies": {
+        "@sqlite.org/sqlite-wasm": "3.54.1-build1",
         "@types/react": "19.3.3",
         "@types/react-dom": "19.3.0",
         "jsdom": "31.0.1",

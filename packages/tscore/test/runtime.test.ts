@@ -6,7 +6,9 @@ import { beforeAll, beforeEach, expect, test } from "vite-plus/test";
 import { check } from "../cli/build/check.ts";
 import { loadProject } from "../cli/build/project.ts";
 import { stage } from "../cli/build/stage/index.ts";
+import { fromBase64, toBase64 } from "../src/bytes.ts";
 import { Stream } from "../src/events.ts";
+import { appSegments } from "../src/host/paths.ts";
 import { receive } from "../src/host/receive.ts";
 import { derived, expose, onCleanup, state, system } from "../src/index.ts";
 import { files, kv, sqlite } from "../src/native.ts";
@@ -20,7 +22,7 @@ import {
   reset,
   setOnline,
 } from "../src/testing.ts";
-import { clearTimeout, fetch, setInterval, setTimeout } from "../src/web.ts";
+import { clearTimeout, fetch, Request, setInterval, setTimeout } from "../src/web.ts";
 
 /** What every host answers the kitchen's crypto check with. */
 const CRYPTO =
@@ -296,4 +298,149 @@ test("a stream's onEnd runs even when added after the end", () => {
   stream.end();
   stream.onEnd(() => ended++);
   expect(ended).toBe(2);
+});
+
+test("a derived value refreshes once, after what it reads, even when what it reads changes", () => {
+  const flag = state(false);
+  const a = state(1);
+  const b = derived(() => (flag.get() ? a.get() * 10 : 0));
+  const c = derived(() => a.get() + b.get());
+  const seen: number[] = [];
+  c.subscribe(() => seen.push(c.get()));
+  flag.set(true);
+  seen.length = 0;
+  a.set(2);
+  expect(seen).toEqual([22]);
+});
+
+test("a subscriber that throws doesn't keep derived values or other subscribers from hearing", () => {
+  const a = state(1);
+  let heard = 0;
+  a.subscribe(() => {
+    throw new Error("boom");
+  });
+  a.subscribe(() => heard++);
+  const b = derived(() => a.get() * 2);
+  let seen = 0;
+  b.subscribe(() => seen++);
+  expect(() => a.set(2)).toThrow("boom");
+  expect([heard, seen, b.get()]).toEqual([1, 1, 4]);
+});
+
+test("a derived value notifies when it returns the same array changed in place", () => {
+  const tick = state(0);
+  const list: number[] = [];
+  const d = derived(() => {
+    list.push(tick.get());
+    return list;
+  });
+  let seen = 0;
+  d.subscribe(() => seen++);
+  tick.set(1);
+  expect(seen).toBe(1);
+});
+
+test("many derived values follow one state, and ones that read each other stop", () => {
+  const a = state(0);
+  const many = Array.from({ length: 10001 }, () => derived(() => a.get() + 1));
+  a.set(1);
+  expect(many.at(-1)!.get()).toBe(2);
+  const on = state(false);
+  const x: { y?: { get(): number } } = {};
+  const loop = derived(() => (on.get() && x.y ? x.y.get() + 1 : 0));
+  x.y = derived(() => loop.get() + 1);
+  on.set(true);
+  expect(host.failures.at(-1)).toContain("read each other in a cycle");
+});
+
+test("NaN set again isn't a change", () => {
+  const n = state(Number.NaN);
+  let seen = 0;
+  n.subscribe(() => seen++);
+  n.set(Number.NaN);
+  expect(seen).toBe(0);
+});
+
+test("base64 round-trips every remainder and refuses what isn't base64", () => {
+  for (const size of [0, 1, 2, 3, 4, 5, 1000]) {
+    const data = Uint8Array.from({ length: size }, (_, i) => (i * 131 + 17) & 255);
+    expect(toBase64(data)).toBe(Buffer.from(data).toString("base64"));
+    expect(fromBase64(toBase64(data))).toEqual(data);
+  }
+  for (const bad of ["A", "AA===", "AA=A", "!!!!", "AAA\u00e9"])
+    expect(() => fromBase64(bad)).toThrow(TypeError);
+});
+
+test("an app:/ path can't hold a backslash, NUL or colon", () => {
+  expect(appSegments("app:/data/notes.db")).toEqual(["data", "notes.db"]);
+  for (const path of ["app:/..\\evil", "app:/a\0b", "app:/C:/win.ini"])
+    expect(() => appSegments(path)).toThrow("must start with app:/");
+});
+
+test("sqlite get gives one row, or null", async () => {
+  const db = await clock.run(sqlite.open("app:/data/get.db"));
+  await clock.run(db.exec("create table t (n integer); insert into t values (1), (2)"));
+  expect(await clock.run(db.get("select n from t order by n"))).toEqual({ n: 1 });
+  expect(await clock.run(db.get("select n from t where n = ?", [9]))).toBeNull();
+  await clock.run(db.close());
+});
+
+test("aborting a fetch fails it, and cancels it at the host once it's sent", async () => {
+  const send = globalThis.send;
+  const posted: { op: string; id?: number; target?: number }[] = [];
+  globalThis.send = (message) => {
+    posted.push(JSON.parse(message) as (typeof posted)[number]);
+    send(message);
+  };
+  try {
+    const early = fetch("https://example.com/api/a", { signal: AbortSignal.abort() });
+    await expect(early).rejects.toMatchObject({ name: "AbortError" });
+    expect(posted).toEqual([]);
+    const controller = new AbortController();
+    const pending = fetch("https://example.com/api/b", { signal: controller.signal });
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(posted.at(-1)).toEqual({ op: "fetch.cancel", target: posted.at(-2)!.id });
+  } finally {
+    globalThis.send = send;
+  }
+  const signal = AbortSignal.abort();
+  expect(
+    new Request(new Request("https://example.com", { signal }), { signal: null }).signal,
+  ).toBeNull();
+});
+
+test("tscore state hides a screen model's private values, and a control line that isn't JSON fails", async () => {
+  expose.describe({ private: ["token", "vault.secret"], kept: ["notes"] });
+  const secret = state("top-secret");
+  const big = state("x".repeat(2500));
+  const part = (name: string, value: typeof secret) => ({
+    name,
+    watch: value.watch.bind(value),
+    set: null,
+    run: null,
+    calls: "parallel" as const,
+    events: false,
+  });
+  expose.model("vault", () => [part("secret", secret), part("big", big)]);
+  const id = host.open("vault");
+  const dumped = JSON.parse(await clock.run(host.call("tscore.state"))) as {
+    models: Record<string, { secret: unknown; big: { more: string } }>;
+  };
+  expect(dumped.models[`${id} vault`]).toMatchObject({
+    secret: "(private)",
+    big: { more: `tscore state ${id}.big` },
+  });
+  expect(JSON.parse(await clock.run(host.call("tscore.state", [`${id}.secret`])))).toBe(
+    "(private)",
+  );
+  host.release(id);
+  expose.describe({ private: ["token"], kept: ["notes"] });
+  await expect(clock.run(host.call("tscore.control", ["not json"]))).rejects.toMatchObject({
+    code: "invalid",
+  });
+});
+
+test("the kitchen's TanStack Query and abort check, as each native host runs it", async () => {
+  expect(JSON.parse(await clock.run(host.call("cached")))).toBe("1 1 2 retried 7 collected");
 });

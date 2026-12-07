@@ -1,40 +1,55 @@
 // tscore's Vite plugin for web apps. On a device the generated code keeps each `keep: true` state under its export's
 // name; on a page the core is plain JavaScript that never learns those names, so the plugin adds them as it builds.
-import type { Plugin } from "vite-plus";
-
 type Node = { type: string; [key: string]: unknown };
 
-export function tscore(): Plugin {
+type TransformContext = {
+  parse(code: string): unknown;
+};
+
+export interface TScoreVitePlugin {
+  name: string;
+  enforce: "post";
+  transform(this: TransformContext, code: string, id: string): { code: string; map: null } | null;
+}
+
+const packageNames = new Set(["tscore", "@shipmentsh/tscore"]);
+
+export function tscore(): TScoreVitePlugin {
   return {
     name: "tscore",
     // After TypeScript is stripped, so the code parses as JavaScript.
     enforce: "post",
     transform(code, id) {
-      if (id.includes("/node_modules/") || !/\bkeep\s*:\s*true\b/.test(code)) return null;
-      const names = keptNames(this.parse(code) as unknown as Node);
-      if (names.length === 0) return null;
-      const calls = names.map((name) => `__tscoreKept(${JSON.stringify(name)}, ${name});`);
+      if (/[\\/]node_modules[\\/]/.test(id) || !/\bkeep\s*:\s*true\b/.test(code)) return null;
+      const found = keptNames(this.parse(code) as unknown as Node);
+      if (found === null || found.names.length === 0) return null;
+      const calls = found.names.map((name) => `__tscoreKept(${JSON.stringify(name)}, ${name});`);
       return {
-        code: `${code}\nimport { keptOnWeb as __tscoreKept } from "tscore";\n${calls.join("\n")}\n`,
+        code: `${code}\nimport { keptOnWeb as __tscoreKept } from ${JSON.stringify(found.source)};\n${calls.join("\n")}\n`,
         map: null,
       };
     },
   };
 }
 
-/** The exports made with tscore's state(..., { keep: true }). */
-function keptNames(program: Node): string[] {
+/** The exports made with tscore's state(..., { keep: true }), and the name the file imported tscore by. */
+function keptNames(program: Node): { source: string; names: string[] } | null {
   const body = program["body"] as Node[];
   const states = new Set<string>();
+  let source: string | null = null;
   for (const node of body) {
-    if (node.type !== "ImportDeclaration" || (node["source"] as Node)["value"] !== "tscore")
-      continue;
+    if (node.type !== "ImportDeclaration") continue;
+    const from = (node["source"] as Node)["value"];
+    if (typeof from !== "string" || !packageNames.has(from)) continue;
     for (const specifier of node["specifiers"] as Node[]) {
       const imported = specifier["imported"] as Node | undefined;
-      if (imported?.["name"] === "state")
+      if (imported?.["name"] === "state") {
         states.add((specifier["local"] as Node)["name"] as string);
+        source = from;
+      }
     }
   }
+  if (source === null) return null;
   const names: string[] = [];
   for (const node of body) {
     const declaration = node["declaration"] as Node | null | undefined;
@@ -47,7 +62,7 @@ function keptNames(program: Node): string[] {
         names.push(id["name"] as string);
     }
   }
-  return names;
+  return { source, names };
 }
 
 function isKeptState(init: Node, states: Set<string>): boolean {

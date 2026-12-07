@@ -20,7 +20,10 @@ import { stageOf, writeStage } from "../cli/build/stage/index.ts";
 import type { BuildError } from "../cli/errors.ts";
 
 /** A project in a new folder, with tscore linked in; files are by path from the folder. */
-function projectWith(files: Record<string, string>): { root: string; project: () => Project } {
+function projectWith(
+  files: Record<string, string>,
+  name = "tscore",
+): { root: string; project: () => Project } {
   const root = mkdtempSync(join(tmpdir(), "tscore-stage-"));
   const app = join(root, "app");
   for (const [path, text] of Object.entries({
@@ -30,8 +33,8 @@ function projectWith(files: Record<string, string>): { root: string; project: ()
     mkdirSync(join(root, path, ".."), { recursive: true });
     writeFileSync(join(root, path), text);
   }
-  mkdirSync(join(app, "node_modules"), { recursive: true });
-  symlinkSync(join(import.meta.dirname, ".."), join(app, "node_modules", "tscore"));
+  mkdirSync(join(app, "node_modules", name, ".."), { recursive: true });
+  symlinkSync(join(import.meta.dirname, ".."), join(app, "node_modules", name));
   return { root, project: () => loadProject(app) };
 }
 
@@ -133,6 +136,62 @@ test("a native interface may be exported by name after it's declared, and must b
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  }
+});
+
+test("an app that installed tscore by its npm name gets that name in the stage", () => {
+  const { root, project } = projectWith(
+    {
+      "app/core/index.ts": [
+        'import { native } from "@shipmentsh/tscore";',
+        "export interface Haptics {",
+        "  vibrate(ms: number): void;",
+        "}",
+        'const haptics = native<Haptics>("haptics");',
+        "export async function buzz(): Promise<void> {",
+        "  haptics.vibrate(10);",
+        "}",
+        "",
+      ].join("\n"),
+    },
+    "@shipmentsh/tscore",
+  );
+  try {
+    const app = project();
+    const staged = [...stageOf(app, check(app), false).files.values()];
+    expect(staged.some((text) => text.includes('from "@shipmentsh/tscore"'))).toBe(true);
+    expect(staged.some((text) => /from "tscore[/"]/.test(text))).toBe(false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("URL grants are written as URL parsers write them, so every host compares the same text", () => {
+  const { root, project } = projectWith({
+    "app/core/index.ts": [
+      "export const grants = [",
+      '  "net.fetch https://API.example.com:443/ü",',
+      '  "net.fetch https://example.com",',
+      '  "net.fetch https://example.org/",',
+      '  "net.fetch https://example.com/v1/",',
+      '  "sqlite.open notes.db",',
+      "];",
+      "export async function ping(): Promise<number> {",
+      "  return 1;",
+      "}",
+      "",
+    ].join("\n"),
+  });
+  try {
+    expect(check(project()).grants.map((grant) => grant.text)).toEqual([
+      "net.fetch https://api.example.com/%C3%BC",
+      "net.fetch https://example.com",
+      "net.fetch https://example.org",
+      "net.fetch https://example.com/v1/",
+      "sqlite.open notes.db",
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
 

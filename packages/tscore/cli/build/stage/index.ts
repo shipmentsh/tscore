@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, symlinkSync }
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 
 import { BuildError } from "../../errors.ts";
-import { importPath, posix, write } from "../../files.ts";
+import { importPath, posix, tscoreSpecifier, write } from "../../files.ts";
 import { controlToken } from "../../control/token.ts";
 import { entryFile } from "../../generate/entry.ts";
 import { nativesFile } from "../../generate/forwarders.ts";
@@ -70,6 +70,7 @@ export function sameStage(a: Stage, b: Stage): boolean {
 /** The core's own files and its source packages', with the files scriptc builds them from. */
 export function stageOf(project: Project, surface: Surface, dev: boolean): Stage {
   const dir = join(project.root, ".tscore", "stage");
+  const tscore = tscoreSpecifier(project.root);
   const staged: Stage = { dir, files: new Map(), links: new Map(), sources: new Map() };
   const checker = project.program.getTypeChecker();
   const natives = nativeCalls(project.program, checker);
@@ -102,19 +103,19 @@ export function stageOf(project: Project, surface: Surface, dev: boolean): Stage
       const top = path.split(sep)[0]!;
       sources[posix(top)] = posix(join("..", "..", top));
     }
-    const { text, suffix } = stagedFile(file, path, project.program, checker, natives);
+    const { text, suffix } = stagedFile(file, path, project.program, checker, natives, tscore);
     staged.files.set(path, text);
     staged.sources.set(path, { file: file.fileName, text: file.text, suffix });
   }
   const entry = importPath(".", relative(project.root, project.entry));
   if (natives.length > 0)
-    staged.files.set("natives.ts", nativesFile(surface, nativeImports(project, surface)));
+    staged.files.set("natives.ts", nativesFile(surface, nativeImports(project, surface), tscore));
   staged.files.set(
     "entry.ts",
-    entryFile(surface, entry, dev, dev ? controlToken(project) : null),
+    entryFile(surface, entry, dev, dev ? controlToken(project) : null, tscore),
   );
   staged.files.set("profile.json", JSON.stringify(profile(project.name, dev, sources), null, 2));
-  staged.files.set("node.ts", nodeFile(dev));
+  staged.files.set("node.ts", nodeFile(dev, tscore));
   staged.files.set("package.json", packageJson(project.name));
   staged.files.set("tsconfig.json", tsconfig(project.options, project.root));
   return staged;

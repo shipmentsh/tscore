@@ -18,7 +18,7 @@ internal class Grants(lines: List<String>) {
     line.startsWith("$kind ") && line.removePrefix("$kind ").removeSuffix("/").let { path == it || path.startsWith("$it/") }
   }
 
-  private val dotSegment = Regex("/(%2e|\\.){1,2}(/|$)", RegexOption.IGNORE_CASE)
+  private val dotSegment = Regex("(?:/|%2f|\\\\|%5c)(?:%2e|\\.){1,2}(?:[/\\\\;]|%2f|%5c|$)", RegexOption.IGNORE_CASE)
 
   fun missing(kind: String, value: String) = "The core needs the grant \"$kind $value\": add it to the grants its entry file exports"
 }

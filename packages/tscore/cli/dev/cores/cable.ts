@@ -69,10 +69,10 @@ async function keep(
   while (!unplugged.aborted) {
     const socket = await open();
     socket?.write(`${JSON.stringify(hello)}\n`);
-    const line = socket && (await firstLine(socket));
+    const line = socket && (await firstLine(socket, unplugged));
     // The app isn't running, or is another one: ask again, less often the longer it stays away.
     if (line === undefined) {
-      await sleep(wait);
+      await sleep(wait, undefined, { signal: unplugged }).catch(() => {});
       wait = Math.min(wait * 2, 1600);
       continue;
     }
@@ -97,19 +97,30 @@ function join(one: Socket, other: Socket) {
   }
 }
 
-function firstLine(socket: Socket): Promise<string | undefined> {
+function firstLine(socket: Socket, unplugged: AbortSignal): Promise<string | undefined> {
   return new Promise((resolve) => {
     let received = Buffer.alloc(0);
+    const finish = (line: string | undefined) => {
+      socket.off("data", read);
+      socket.off("close", closed);
+      unplugged.removeEventListener("abort", aborted);
+      resolve(line);
+    };
+    const closed = () => finish(undefined);
+    const aborted = () => {
+      socket.destroy();
+      finish(undefined);
+    };
     const read = (data: Buffer) => {
       received = Buffer.concat([received, data]);
       const end = received.indexOf(10);
       if (end < 0) return;
-      socket.off("data", read);
       socket.pause();
       if (received.length > end + 1) socket.unshift(received.subarray(end + 1));
-      resolve(received.toString("utf8", 0, end));
+      finish(received.toString("utf8", 0, end));
     };
-    socket.on("data", read).resume();
-    socket.on("close", () => resolve(undefined));
+    if (unplugged.aborted) return aborted();
+    unplugged.addEventListener("abort", aborted, { once: true });
+    socket.on("data", read).on("close", closed).resume();
   });
 }

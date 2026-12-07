@@ -1,7 +1,7 @@
 {
   "name": "create-tscore",
   "version": "0.1.0",
-  "description": "Makes an app on one TypeScript core, with native UI on each platform",
+  "description": "Make an app with TScore. Write its logic once in TypeScript, and TScore compiles it to machine code for iOS, Android, macOS, Windows and Linux. Each platform keeps its own native UI.",
   "keywords": [
     "create",
     "jetpack-compose",
@@ -57,7 +57,7 @@
     "build": "vp pack",
     "check": "vp check",
     "format": "vp check --fix",
-    "prepack": "bun run build && node notices.ts && rm -rf starters && mkdir starters && cp -R ../../starters/basic starters/",
+    "prepack": "node notices.ts && node stage-starter.ts",
     "postpack": "rm -rf starters THIRD_PARTY_NOTICES.md"
   },
   "devDependencies": {

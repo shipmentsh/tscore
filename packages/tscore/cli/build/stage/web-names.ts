@@ -76,6 +76,6 @@ function isFreeReference(node: ts.Identifier): boolean {
 function isLibraryFile(file: ts.SourceFile, program: ts.Program): boolean {
   return (
     program.isSourceFileDefaultLibrary(file) ||
-    (file.isDeclarationFile && file.fileName.includes("/node_modules/"))
+    (file.isDeclarationFile && /[\\/]node_modules[\\/]/.test(file.fileName))
   );
 }

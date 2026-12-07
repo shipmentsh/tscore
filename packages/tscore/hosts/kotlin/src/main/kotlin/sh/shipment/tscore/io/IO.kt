@@ -7,12 +7,14 @@ import java.io.File
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ScheduledFuture
+import okhttp3.Call
 import okhttp3.Request
 
 /** The core's I/O. Requests arrive on the core's thread; answers go back through the engine's inbox. */
 internal class IO(val engine: Engine, val generation: Int) {
   val grants get() = engine.grants
   val timers = HashMap<Int, ScheduledFuture<*>>()
+  val fetches = ConcurrentHashMap<Int, Call>()
   val sockets = ConcurrentHashMap<Int, Socket>()
   val databases = HashMap<Int, SQLiteConnection>()
   var lastDatabase = 0
@@ -28,12 +30,14 @@ internal class IO(val engine: Engine, val generation: Int) {
 
   fun refuse(id: Int, code: String, message: String) = engine.refuse(id, code, message, generation)
 
-  /** A dev reload: the old core's timers, sockets and databases end, on the core's thread while it's stopped. */
+  /** A dev reload: the old core's timers, fetches, sockets and databases end, on the core's thread while it's stopped. */
   fun stop() {
     synchronized(timers) {
       timers.values.forEach { it.cancel(false) }
       timers.clear()
     }
+    fetches.values.forEach { quietly { it.cancel() } }
+    fetches.clear()
     sockets.values.forEach { quietly { it.web.cancel() } }
     sockets.clear()
     databases.values.forEach { quietly { it.close() } }
@@ -46,10 +50,11 @@ internal class IO(val engine: Engine, val generation: Int) {
       "timer" -> startTimer(id, message.ms ?: 0.0)
       "cancel" -> synchronized(timers) { timers.remove(message.target) }?.cancel(false)
       "fetch" -> fetch(id, message)
+      "fetch.cancel" -> fetches.remove(message.target ?: 0)?.cancel()
       "websocket.open" -> openSocket(id, message)
       "websocket.send" -> sockets[message.socket]?.web?.send(message.data ?: "")
       "websocket.close" -> sockets[message.socket]?.close(message.code ?: 1000, message.reason)
-      "sqlite.open", "sqlite.exec", "sqlite.run", "sqlite.all", "sqlite.close" -> sqlite(id, message)
+      "sqlite.open", "sqlite.exec", "sqlite.run", "sqlite.get", "sqlite.all", "sqlite.close" -> sqlite(id, message)
       "secret.get", "secret.set", "secret.delete" -> secret(id, message)
       "kv.get", "kv.set", "kv.delete", "kv.keys" -> keyValue(id, message)
       "file.read", "file.write", "file.list", "file.delete" -> file(id, message)

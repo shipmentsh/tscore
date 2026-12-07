@@ -36,28 +36,36 @@ export function stateDump(args: string): string {
 
 function oneValue(named: string): unknown {
   const dot = named.indexOf(".");
+  const modelID = dot < 0 ? 0 : Number(named.slice(0, dot));
   const name = named.slice(dot + 1);
-  const json = sent.get(dot < 0 ? 0 : Number(named.slice(0, dot)))?.get(name);
+  const json = sent.get(modelID)?.get(name);
   if (json === undefined)
     throw new CoreError(
       "invalid",
       `The core has no value named ${named}; name a state, or model.value such as 1.view`,
     );
-  return shown(name, json, true);
+  return shown(json, true, keyOf(modelID, name), named);
 }
 
 function valuesOf(model: number): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   const jsons = sent.get(model);
-  if (jsons !== undefined) for (const [name, json] of jsons) out[name] = shown(name, json, false);
+  if (jsons !== undefined)
+    for (const [name, json] of jsons)
+      out[name] = shown(json, false, keyOf(model, name), model === 0 ? name : `${model}.${name}`);
   return out;
 }
 
+/** A value's name as private lists it: model.value for a screen model's. */
+function keyOf(model: number, name: string): string {
+  return model === 0 ? name : `${models.get(model)?.name ?? ""}.${name}`;
+}
+
 /** A value as tscore state shows it: hidden when private, and cut short when it's long, unless it's asked for. */
-function shown(name: string, json: string, full: boolean): unknown {
-  if (hidden.has(name)) return "(private)";
+function shown(json: string, full: boolean, key: string, label: string): unknown {
+  if (hidden.has(key)) return "(private)";
   if (full || json.length <= 2048) return JSON.parse(json);
-  return { bytes: json.length, starts: json.slice(0, 120), more: `tscore state ${name}` };
+  return { bytes: json.length, starts: json.slice(0, 120), more: `tscore state ${label}` };
 }
 
 /** Adds the actions that are running or queued, and the last failure of each. */

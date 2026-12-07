@@ -19,7 +19,7 @@ From `tscore`:
 | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `state(initial, { keep, private, sample })`  | A value the UI observes, read with `.get()` and changed with `.set()`. `keep` saves it natively, so the first screen draws it before the core is ready. `private` hides it from `tscore state`. `sample` is the value previews show, a literal or a const made of one. When `initial` is such a literal, the app starts with it before the core sends its first value, and previews show it when there's no `sample`. |
 | `input(initial, { sample })`                 | A value the UI sets, such as a text field. The UI's echoes never move the cursor.                                                                                          |
-| `derived(() => ..., { sample })`             | Recomputed when the values it read change. A derived that throws keeps its last value.                                                                                     |
+| `derived(() => ..., { sample })`             | Recomputed once per change, after the values it reads. A derived that throws keeps its last value.                                                                                     |
 | `events<T>()`                                | `emit` in the core. The UI gets a stream of each event sent after it starts listening.                                                                                     |
 | `action(fn, { calls, replay })`              | Wraps an exported function. `calls`: `"latest"` (the default) cancels the call before, `"queue"` runs one at a time, `"parallel"` runs all. `replay` calls it again with its last arguments after a dev reload, for calls the app makes once, such as opening a connection. |
 | `native<T>("name")`                          | An interface the app implements natively. Methods returning `Promise` are calls, `void` are notices, `Stream<T>` are streams.                                             |
@@ -35,7 +35,7 @@ From `tscore/native`, each on every platform, the web included:
 - `sqlite.open(path)` with `exec`, `run`, `get`, `all` and `close`. Values are strings, numbers, `null` and `Uint8Array` blobs. `db.onChange(listener)` runs the listener once per turn after writes to that database, the core's own and, on the web, other tabs', and returns a function that stops it: read again there, so every write updates the state that shows it.
 - `kv`, small strings with AsyncStorage's names: `getItem`, `setItem`, `removeItem`, `getMany`, `setMany`, `removeMany`, `getAllKeys`, `clear`.
 - `secrets` with `get`, `set` and `delete` (Keychain, Keystore, Credential Locker, Secret Service; on the web, encrypted under a key the page can't read out). On Linux with no Secret Service running, such as GNOME Keyring or KWallet, each call fails saying so.
-- `files` with `read` (`Uint8Array`), `readText`, `write`, `list` and `delete`, at `app:/` paths.
+- `files` with `read` (`Uint8Array`), `readText`, `write`, `list` and `delete`, at `app:/` paths. A path's names can't hold `\`, `:` or NUL, on every platform.
 
 `fetch` sends and reads bytes too: a `Uint8Array` body, and `response.bytes()` or `arrayBuffer()`.
 

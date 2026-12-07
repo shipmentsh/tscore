@@ -1,6 +1,6 @@
 import { CoreError } from "./host/errors.ts";
 import { log } from "./host/send.ts";
-import { encode, tracked, Watched, type Source } from "./state.ts";
+import { encode, schedule, tracked, Watched, type Source } from "./state.ts";
 
 /** How to stop the derived values made while a screen model opens, so closing it stops them. */
 let opening: (() => void)[] | null = null;
@@ -37,13 +37,20 @@ export class Derived<T> extends Watched<T> {
   private sources: Source[] = [];
   private stops: (() => void)[] = [];
   private stopped = false;
-  private readonly onChange = () => this.refresh();
+  private dirty = false;
+  private readonly onChange = () => {
+    if (this.stopped || this.dirty) return;
+    this.dirty = true;
+    schedule(this.depth, this.pull);
+  };
 
   constructor(compute: () => T) {
     const first = tracked(compute);
     super(first.value);
     this.compute = compute;
     this.json = encode(first.value);
+    this.depth = first.depth;
+    this.pull = () => this.refresh();
     this.follow(first.read);
     if (opening !== null) opening.push(() => this.stop());
   }
@@ -75,14 +82,20 @@ export class Derived<T> extends Watched<T> {
   }
 
   private refresh(): void {
-    if (this.stopped) return;
-    let next: { value: T; read: Source[] };
+    if (this.stopped || !this.dirty) return;
+    this.dirty = false;
+    let next: { value: T; read: Source[]; depth: number };
     try {
       next = tracked(this.compute);
     } catch (error) {
       log("error", `a derived value failed, so it keeps its last value: ${String(error)}`);
       return;
     }
+    if (next.depth > 10000) {
+      log("error", "derived values read each other in a cycle, so one keeps its last value");
+      return;
+    }
+    this.depth = next.depth;
     this.follow(next.read);
     const json = encode(next.value);
     if (json === this.json) return;

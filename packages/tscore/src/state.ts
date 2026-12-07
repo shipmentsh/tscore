@@ -6,18 +6,60 @@ export type Listener = (json: string, echo: number) => void;
  */
 export type Source = (change: () => void) => () => void;
 
-/** The sources read while a derived value computes, so it knows what to follow. */
+/** The sources read while a derived value computes, so it knows what to follow, and the deepest one's depth. */
 let reading: Source[] | null = null;
+let deepest = 0;
 
-/** Runs compute, and gives what it returned with the sources it read. */
-export function tracked<T>(compute: () => T): { value: T; read: Source[] } {
+/** Derived values to refresh, by depth, so each refreshes once and after what it reads. */
+const pending: (() => void)[][] = [];
+/** The lowest depth that may have refreshes left. */
+let lowest = 0;
+let batching = false;
+
+export function schedule(depth: number, refresh: () => void): void {
+  while (pending.length <= depth) pending.push([]);
+  pending[depth]!.push(refresh);
+  if (depth < lowest) lowest = depth;
+}
+
+/** Runs each, keeping what they throw, so one that fails doesn't stop the rest. */
+function runEach(all: (() => void)[], errors: unknown[]): void {
+  for (const each of all)
+    try {
+      each();
+    } catch (error) {
+      errors.push(error);
+    }
+}
+
+function flush(errors: unknown[]): void {
+  lowest = 0;
+  while (lowest < pending.length) {
+    const refreshes = pending[lowest]!;
+    if (refreshes.length === 0) lowest++;
+    else {
+      pending[lowest] = [];
+      runEach(refreshes, errors);
+    }
+  }
+  pending.length = 0;
+  lowest = 0;
+  batching = false;
+}
+
+/** Runs compute, and gives what it returned, the sources it read, and its depth: one more than theirs. */
+export function tracked<T>(compute: () => T): { value: T; read: Source[]; depth: number } {
   const outer = reading;
+  const outerDeepest = deepest;
   const read: Source[] = [];
   reading = read;
+  deepest = 0;
   try {
-    return { value: compute(), read };
+    const value = compute();
+    return { value, read, depth: deepest + 1 };
   } finally {
     reading = outer;
+    deepest = outerDeepest;
   }
 }
 
@@ -32,6 +74,9 @@ export class Watched<T> {
   readonly initial: T;
   /** The value as JSON, or null until a listener needs it. */
   protected json: string | null = null;
+  protected depth = 0;
+  /** Brings a derived value up to date when it's read before its turn to refresh. */
+  protected pull = () => {};
   private listeners: Listener[] = [];
   private changes: (() => void)[] = [];
 
@@ -52,7 +97,11 @@ export class Watched<T> {
   }
 
   get(): T {
-    if (reading !== null) reading.push(this.subscribe);
+    this.pull();
+    if (reading !== null) {
+      reading.push(this.subscribe);
+      deepest = Math.max(deepest, this.depth);
+    }
     return this.value;
   }
 
@@ -78,7 +127,13 @@ export class Watched<T> {
       const json = this.encoded();
       for (const listener of listeners) listener(json, echo);
     }
-    if (changed) for (const change of this.changes) change();
+    if (!changed) return;
+    const errors: unknown[] = [];
+    const outer = !batching;
+    batching = true;
+    runEach(this.changes, errors);
+    if (outer) flush(errors);
+    if (errors.length > 0) throw errors[0];
   }
 }
 
@@ -94,7 +149,7 @@ export class State<T> extends Watched<T> {
 
   /** @internal echo is the native side's number for the input that made this change, or 0. */
   change(next: T, echo: number): void {
-    const same = next === this.value;
+    const same = Object.is(next, this.value);
     if (same && echo === 0) return;
     if (!same) {
       this.value = next;

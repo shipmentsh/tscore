@@ -1,0 +1,48 @@
+name: Bug report
+description: Report a bug in tscore, create-tscore, or one of the native hosts
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Please report security vulnerabilities privately via GitHub Security Advisories instead of a public issue.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen.
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options:
+        - iOS / macOS (Swift)
+        - Android (Kotlin)
+        - Windows (C#)
+        - Linux (Rust)
+        - Web / React / Vite
+        - Node / Vitest / CLI
+        - create-tscore
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Minimal core snippet or commands to reproduce the issue.
+    validations:
+      required: true
+  - type: textarea
+    id: check
+    attributes:
+      label: Output of `tscore check --json` or error logs
+      render: shell
+  - type: input
+    id: versions
+    attributes:
+      label: Environment
+      placeholder: e.g. Node 24.x, macOS 15 arm64, @shipmentsh/tscore 0.1.0
+    validations:
+      required: true

@@ -26,7 +26,7 @@ internal sealed partial class Grants(IEnumerable<string> lines)
     return path == folder || path.StartsWith($"{folder}/", StringComparison.Ordinal);
   });
 
-  [GeneratedRegex(@"/(%2e|\.){1,2}(/|$)", RegexOptions.IgnoreCase)]
+  [GeneratedRegex(@"(?:/|%2f|\\|%5c)(?:%2e|\.){1,2}(?:[/\\;]|%2f|%5c|$)", RegexOptions.IgnoreCase)]
   private static partial Regex DotSegment();
 
   public static string Missing(string kind, string value) => $"The core needs the grant \"{kind} {value}\": add it to the grants its entry file exports";

@@ -51,7 +51,7 @@ export const copy = {
 
   help: `Usage: ${manager} create tscore [name]${manager === "npm" ? " --" : ""} [options]
 
-Makes a TScore app. In a terminal it asks for what's left out.
+Makes an app with TScore. In a terminal it asks for what's left out.
 
   --platforms  ${names} or all, comma-separated
   --id         The app's reverse domain name, like com.example.myapp
@@ -64,6 +64,8 @@ Makes a TScore app. In a terminal it asks for what's left out.
       `Name it with a letter, then letters and digits, with single dashes between words, not ${name}.`,
     ownName: (name: string) =>
       `${name} is tscore's own name, which the app depends on. Pick another name.`,
+    reservedName: (name: string) =>
+      `${name} is a Rust keyword, so the Linux app can't be named after it. Pick another name.`,
     notEmpty: (folder: string) => `${folder} already has files in it. Pick another name.`,
     id: (id: string, suggested: string) =>
       `--id ${id} isn't a reverse domain name like ${suggested}.`,

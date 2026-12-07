@@ -1,6 +1,6 @@
 # TScore
 
-Write your app's logic once in TypeScript. TScore compiles it to machine code for iOS, macOS, Android, Windows and Linux. Each app keeps its own native UI.
+Write your app's logic once in TypeScript. TScore compiles it to machine code for iOS, Android, macOS, Windows and Linux. Each app keeps its own native UI.
 
 ## What you get
 

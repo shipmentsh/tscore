@@ -4,10 +4,15 @@ import sqlite3InitModule, { type Database } from "@sqlite.org/sqlite-wasm";
 
 type SqliteJob =
   | { op: "sqlite.exec"; path: string; sql: string }
-  | { op: "sqlite.run" | "sqlite.all"; path: string; sql: string; params: unknown[] };
+  | {
+      op: "sqlite.run" | "sqlite.get" | "sqlite.all";
+      path: string;
+      sql: string;
+      params: unknown[];
+    };
 type FileJob =
   | { op: "file.read" | "file.list" | "file.delete"; path: string[] }
-  | { op: "file.write"; path: string[]; data: Uint8Array };
+  | { op: "file.write"; path: string[]; data: Uint8Array<ArrayBuffer> };
 export type Job = SqliteJob | FileJob;
 
 // In the WebWorker library, which the package's DOM types leave out.
@@ -42,7 +47,7 @@ function opener(): Promise<(path: string) => Database> {
     for (let wait = 100; ; wait *= 2) {
       try {
         const pool = await sqlite3.installOpfsSAHPoolVfs({ name: "tscore" });
-        return (path) => new pool.OpfsSAHPoolDb(path);
+        return (path: string) => new pool.OpfsSAHPoolDb(path);
       } catch (error) {
         if (wait < 1600) {
           await new Promise((resolve) => setTimeout(resolve, wait));
@@ -55,7 +60,10 @@ function opener(): Promise<(path: string) => Database> {
         return () => new sqlite3.oo1.DB(":memory:");
       }
     }
-  })();
+  })().catch((error: unknown) => {
+    ready = null;
+    throw error;
+  });
   return ready;
 }
 
@@ -81,6 +89,16 @@ async function sqlite(job: SqliteJob): Promise<unknown> {
       changes: db.changes(),
       lastInsertRowid: Number(db.selectValue("select last_insert_rowid()")),
     };
+  }
+  if (job.op === "sqlite.get") {
+    const stmt = db.prepare(job.sql);
+    try {
+      const params = bound(job.params);
+      if (params !== undefined) stmt.bind(params);
+      return stmt.step() ? stmt.get({}) : null;
+    } finally {
+      stmt.finalize();
+    }
   }
   return db.exec({
     sql: job.sql,
@@ -126,6 +144,19 @@ async function files(job: FileJob): Promise<unknown> {
   const parent = await folder(top, job.path.slice(0, -1), job.op === "file.write");
   if (job.op === "file.write") {
     const handle = await parent!.getFileHandle(name, { create: true });
+    // Written to a copy that replaces the file when it closes, so a tab that dies mid-write leaves the old file.
+    // Safari before 26 has no createWritable, and writes in place.
+    if ("createWritable" in handle) {
+      const writable = await handle.createWritable();
+      try {
+        await writable.write(job.data);
+        await writable.close();
+      } catch (error) {
+        await writable.abort().catch(() => {});
+        throw error;
+      }
+      return null;
+    }
     const access = await (
       handle as unknown as { createSyncAccessHandle(): Promise<SyncAccess> }
     ).createSyncAccessHandle();
@@ -192,7 +223,7 @@ let waiting: Message[] = [];
 
 // One job at a time, so a file is never open twice and statements run in the order the tabs sent them.
 scope.onmessage = ({ data }) => {
-  queue = queue.then(() => handle(data));
+  queue = queue.then(() => handle(data)).catch(() => {});
 };
 
 async function handle(message: Message): Promise<void> {
@@ -232,7 +263,7 @@ function watch(path: string, tab: string): void {
   watched.add(tab);
   // Each tab holds this lock while it's open, so the worker gets it once the tab is gone.
   void navigator.locks?.request(`tscore-tab-${tab}`, () => {
-    queue = queue.then(() => abandon(tab));
+    queue = queue.then(() => abandon(tab)).catch(() => {});
   });
 }
 
@@ -240,7 +271,11 @@ async function abandon(tab: string): Promise<void> {
   watched.delete(tab);
   const left = [...held].filter(([, holder]) => holder === tab);
   for (const [path] of left) {
-    databases.get(path)?.exec("ROLLBACK");
+    try {
+      databases.get(path)?.exec("ROLLBACK");
+    } catch {
+      // Already rolled back or closed.
+    }
     held.delete(path);
   }
   if (left.length > 0) await release();
@@ -250,5 +285,5 @@ async function abandon(tab: string): Promise<void> {
 async function release(): Promise<void> {
   const again = waiting;
   waiting = [];
-  for (const message of again) await handle(message);
+  for (const message of again) await handle(message).catch(() => {});
 }

@@ -15,14 +15,16 @@ internal sealed partial class IO(Engine engine, int generation)
 
   private void Refuse(long id, string code, string message) => engine.Refuse(generation, id, code, message);
 
-  /// <summary>A dev reload: the old core's timers, sockets and databases end, while its thread is stopped.</summary>
+  /// <summary>A dev reload: the old core's timers, fetches, sockets and databases end, while its thread is stopped.</summary>
   public void Stop()
   {
     foreach (var timer in timers.Values) timer.Dispose();
+    foreach (var fetch in fetches.Values) fetch.Cancel();
     foreach (var connection in sockets.Values) connection.Socket.Abort();
     ForgetCommands(null);
     foreach (var database in databases.Values) database.Dispose();
     timers.Clear();
+    fetches.Clear();
     sockets.Clear();
     databases.Clear();
   }
@@ -38,10 +40,11 @@ internal sealed partial class IO(Engine engine, int generation)
         case "timer": StartTimer(id, message.Ms ?? 0); break;
         case "cancel": CancelTimer(message.Target ?? 0); break;
         case "fetch": _ = Fetch(id, message); break;
+        case "fetch.cancel": CancelFetch(message.Target ?? 0); break;
         case "websocket.open": _ = OpenSocket(id, message); break;
         case "websocket.send": SendOnSocket(message); break;
         case "websocket.close": CloseSocket(message); break;
-        case "sqlite.open" or "sqlite.exec" or "sqlite.run" or "sqlite.all" or "sqlite.close": Sqlite(id, message); break;
+        case "sqlite.open" or "sqlite.exec" or "sqlite.run" or "sqlite.get" or "sqlite.all" or "sqlite.close": Sqlite(id, message); break;
         case "secret.get" or "secret.set" or "secret.delete": Secret(id, message); break;
         case "kv.get" or "kv.set" or "kv.delete" or "kv.keys": KeyValue(id, message); break;
         case "file.read" or "file.write" or "file.list" or "file.delete": AppFiles(id, message); break;
