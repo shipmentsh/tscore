@@ -1,52 +1,113 @@
 name: scriptc
 
-# Builds the prebuilt scriptc tscore setup downloads, for each system, and puts them on a release named after the tag
-# and patches. Run it by hand when they change, then add the lines it prints to packages/tscore/scriptc/prebuilt.txt:
-# setup trusts only the sha256s there.
-on: workflow_dispatch
+# Builds the prebuilt scriptc tscore setup downloads, for each system, puts them on a release named after the tag and
+# patches, and opens a pull request adding their lines to packages/tscore/scriptc/prebuilt.txt, which setup trusts and
+# tscore's publish checks for. It runs when what scriptc is built from changes, and does nothing for a release that's
+# there already. The runners are scriptc's own release runners, all free: the Mac has 7 GB and swaps through the native
+# compiler's build, about 90 minutes, as scriptc's does.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - packages/tscore/scriptc/**
+      - "!packages/tscore/scriptc/prebuilt.txt"
+      - "!packages/tscore/scriptc/**.md"
+      - packages/tscore/cli/commands/setup.ts
+      - .github/workflows/scriptc.yml
 
 permissions:
   contents: read
 
+concurrency:
+  group: scriptc-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build:
+  plan:
     if: ${{ !github.event.repository.private }}
-    strategy:
-      matrix:
-        # The native compiler's build needs more memory than the standard macOS runners have.
-        runner: [macos-latest-xlarge, ubuntu-latest, ubuntu-26.04-arm]
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      released: ${{ steps.tag.outputs.released }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with: { node-version: 24 }
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-      - run: bun install --frozen-lockfile
+      - id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="$(sh packages/tscore/scriptc/check-prebuilt.sh --tag)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" >/dev/null 2>&1; then echo released=true; else echo released=false; fi >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: ${{ needs.plan.outputs.released == 'false' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The packs each system's users can ask for: Android's wherever there's an NDK (none is made for ARM64
+          # Linux), and ARM64 Windows' on Windows.
+          - { runner: macos-15, extras: android, minutes: 240 }
+          - { runner: ubuntu-24.04, extras: android, minutes: 150 }
+          - { runner: ubuntu-24.04-arm, extras: "", minutes: 150 }
+          - { runner: windows-2022, extras: android arm64, minutes: 180 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.minutes }}
+    defaults:
+      run: { shell: bash }
+    steps:
+      - uses: actions/checkout@v7
+      # cl.exe and the ARM64 build tools on PATH, which build the Windows packs.
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+      - uses: ./.github/actions/setup
+        with: { scriptc: false }
       - run: npm install -g pnpm@11.1.3
       - run: node packages/tscore/cli/index.ts setup
         env: { TSCORE_SCRIPTC_SOURCE: "1" }
-      - run: sh packages/tscore/scriptc/pack.sh ~/.tscore/scriptc-0.5.1 prebuilt
+      - run: sh packages/tscore/scriptc/pack.sh ~/.tscore/scriptc-0.5.1 prebuilt ${{ matrix.extras }}
       - uses: actions/upload-artifact@v7
         with:
           name: scriptc-${{ matrix.runner }}
           path: prebuilt/*.tar.xz
+          if-no-files-found: error
 
   release:
-    needs: build
+    needs: [plan, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
+      pull-requests: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with: { path: prebuilt, merge-multiple: true }
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
-          cd prebuilt
-          first="$(ls *.tar.xz | head -1)"
-          tag="${first%-*-*.tar.xz}"
-          gh release create "$tag" *.tar.xz --target "$GITHUB_SHA" --title "$tag" \
-            --notes "scriptc ${tag#scriptc-} prebuilt for tscore setup: the tag and the first 12 characters of its patches' sha256."
-          { echo '```'; for file in *.tar.xz; do echo "$file $(sha256sum "$file" | cut -d' ' -f1)"; done; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          gh release create "$TAG" prebuilt/*.tar.xz --target "$GITHUB_SHA" --title "$TAG" \
+            --notes "scriptc ${TAG#scriptc-} prebuilt for tscore setup: the tag and the first 12 characters of its patches' sha256."
+      # Setup trusts only the sha256s in prebuilt.txt, so they reach it through a pull request someone merges.
+      - name: Pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          list=packages/tscore/scriptc/prebuilt.txt
+          { grep '^#' "$list"; for file in prebuilt/*.tar.xz; do echo "$(basename "$file") $(sha256sum "$file" | cut -d' ' -f1)"; done; } > lines
+          mv lines "$list"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "prebuilt/$TAG"
+          git commit -am "Use the prebuilt $TAG"
+          git push origin "prebuilt/$TAG"
+          gh pr create --base main --head "prebuilt/$TAG" --title "Use the prebuilt $TAG" \
+            --body "The scriptc workflow built these for $GITHUB_SHA and put them on the $TAG release. Merging lets tscore setup download them, and tscore publish again."

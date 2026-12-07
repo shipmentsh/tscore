@@ -136,8 +136,8 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.windows == 'true' }}
     runs-on: windows-latest
-    # No prebuilt scriptc for Windows: the first run builds it, with the ARM64 pack and helper as the runner's Visual
-    # Studio has ARM64 tools, and later runs restore it from the cache.
+    # The first run downloads the prebuilt scriptc, with the ARM64 pack, or builds it when the patches have none yet;
+    # later runs restore it from the cache.
     timeout-minutes: 120
     defaults:
       run: { shell: bash }

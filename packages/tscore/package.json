@@ -75,7 +75,7 @@
     "test": "vp test",
     "check": "vp check",
     "format": "vp check --fix",
-    "prepack": "cp ../../README.md README.md"
+    "prepack": "sh scriptc/check-prebuilt.sh && cp ../../README.md README.md"
   },
   "dependencies": {
     "@scriptc/threads": "0.5.1",

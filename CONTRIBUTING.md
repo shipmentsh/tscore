@@ -51,5 +51,6 @@ A change to a host, the protocol or the generators runs the check for each platf
 
 - The protocol, the C ABI and the generated APIs change together, in every host, in one change.
 - The scriptc patches only hold what tscore can't do without. Compiler fixes go to [scriptc](https://github.com/vercel-labs/scriptc) first, and leave the patches once a release has them.
+- A change to the patches or `setup.sh` starts the `scriptc` workflow, which builds the prebuilt scriptc for each system in about 90 minutes and opens a pull request with its lines for `prebuilt.txt`. tscore can't be published until that's merged.
 - The hosts use only their platform's own libraries. A new dependency needs a reason in the change.
 - Comments say what the code can't. Behavior goes in the README or PROTOCOL.md.

@@ -5,7 +5,8 @@
 # node, pnpm 11 and curl, with Xcode on a Mac, clang on Linux, or Git Bash and x64 Node on Windows, which runs emulated
 # on ARM64 Windows. With ANDROID_NDK_ROOT set, as tscore setup does when there's an NDK, it also builds the Android
 # runtime pack, and with TSCORE_WINDOWS_ARM64 set, as tscore setup does when Visual Studio has its ARM64 build tools, the
-# ARM64 Windows one. Linux, Windows and Android builds use Zig 0.16.0, which it fetches into <folder>/zig.
+# ARM64 Windows one. Linux, Windows and Android builds use Zig 0.16.0 in <folder>/zig, which a prebuilt build brings,
+# or which it fetches.
 set -eu
 : "${1:?usage: setup.sh <folder>}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -36,10 +37,19 @@ if [ "$OS-$ARCH" = Windows-arm64 ]; then
   echo "scriptc builds on Windows with x64 Node, which ARM64 Windows runs emulated: install it from nodejs.org" >&2
   exit 1
 fi
-if { [ "$OS" != Darwin ] || [ -n "${ANDROID_NDK_ROOT:-}" ]; } && [ ! -e zig ]; then
+if [ "$OS-$ARCH" = Darwin-x64 ]; then
+  echo "tscore builds on Apple silicon Macs: its macOS and simulator cores are arm64, which an Intel Mac can't run" >&2
+  exit 1
+fi
+if [ "$OS" = Linux ] && { ls /lib/ld-musl-* >/dev/null 2>&1 || ldd --version 2>&1 | grep -qi musl; }; then
+  echo "tscore builds on Linux with glibc, as its Linux cores link against it: musl systems such as Alpine can't build them" >&2
+  exit 1
+fi
+# Zig 0.16.0, which links Linux, Windows and Android cores, where it's not here yet: a prebuilt build brings it.
+fetch_zig() {
+  if { [ "$OS" = Darwin ] && [ -z "${ANDROID_NDK_ROOT:-}" ]; } || [ -e zig ]; then return; fi
   case "$OS-$ARCH" in
     Darwin-arm64) ZIG=zig-aarch64-macos-0.16.0 SUM=b23d70deaa879b5c2d486ed3316f7eaa53e84acf6fc9cc747de152450d401489 ;;
-    Darwin-x64) ZIG=zig-x86_64-macos-0.16.0 SUM=0387557ed1877bc6a2e1802c8391953baddba76081876301c522f52977b52ba7 ;;
     Linux-arm64) ZIG=zig-aarch64-linux-0.16.0 SUM=ea4b09bfb22ec6f6c6ceac57ab63efb6b46e17ab08d21f69f3a48b38e1534f17 ;;
     Linux-x64) ZIG=zig-x86_64-linux-0.16.0 SUM=70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00 ;;
     Windows-x64) ZIG=zig-x86_64-windows-0.16.0 SUM=68659eb5f1e4eb1437a722f1dd889c5a322c9954607f5edcf337bc3684a75a7e ;;
@@ -54,8 +64,7 @@ if { [ "$OS" != Darwin ] || [ -n "${ANDROID_NDK_ROOT:-}" ]; } && [ ! -e zig ]; t
   fi
   if [ "$OS" = Windows ]; then unzip -q "$FILE"; else tar -xJf "$FILE"; fi
   rm "$FILE" && mv "$ZIG" zig
-fi
-PATH="$(pwd)/zig:$PATH"
+}
 
 # Built as asked: the same version and patches, with at least the optional packs asked for.
 fits() {
@@ -65,35 +74,59 @@ fits() {
     case "$(cat built) " in *" $extra "*) ;; *) return 1 ;; esac
   done
 }
+# scriptc's caches go beside the folder, in ../cache, where CI can keep them between builds. scriptc keys them on its
+# own version and compiler files, not on our patches, so they're emptied when the patches change.
+own_cache() {
+  if [ "$(cat ../cache/scriptc 2>/dev/null)" != "$VERSION $PATCHED" ]; then
+    rm -rf ../cache && mkdir -p ../cache && echo "$VERSION $PATCHED" > ../cache/scriptc
+  fi
+}
+# The prebuilt build's name for this system, which pack.sh packs a build under.
+ASSET="scriptc-${VERSION#v}-$(echo "$PATCHED" | cut -c1-12)-$(echo "$OS" | tr '[:upper:]' '[:lower:]')-$ARCH.tar.xz"
 if fits; then
+  fetch_zig
+  echo "$ASSET" > asset
+  own_cache
   echo "scriptc $VERSION is already built in $(pwd)"
   exit 0
 fi
-rm -rf built cache
 
 # The prebuilt one: the native compiler with its runtime packs, as pack.sh packs it.
-ASSET="scriptc-${VERSION#v}-$(echo "$PATCHED" | cut -c1-12)-$(echo "$OS" | tr '[:upper:]' '[:lower:]')-$ARCH.tar.xz"
 SUM="$(awk -v name="$ASSET" '$1 == name { print $2 }' "$HERE/prebuilt.txt" 2>/dev/null || true)"
+# Building from source takes 35 to 40 minutes, so a download that fails stops here rather than starting one.
+SOURCE="set TSCORE_SCRIPTC_SOURCE=1 to build it from source instead, which takes 35 to 40 minutes"
 if [ -n "$SUM" ] && [ -z "${TSCORE_SCRIPTC_SOURCE:-}" ]; then
   echo "Downloading the prebuilt $ASSET"
-  if curl -fsSL "${TSCORE_SCRIPTC_RELEASES:-https://github.com/shipmentsh/tscore/releases/download}/${ASSET%-*-*.tar.xz}/$ASSET" -o "$ASSET" && [ "$(sha256 < "$ASSET")" = "$SUM" ]; then
-    rm -rf native src src.partial patched
-    tar -xJf "$ASSET" native built
-    rm "$ASSET"
-    if fits; then
-      echo "scriptc $VERSION is in $(pwd)"
-      exit 0
-    fi
-    rm -rf native built
-    echo "$ASSET was packed without what this setup needs, so scriptc builds from source" >&2
-  else
+  URL="${TSCORE_SCRIPTC_RELEASES:-https://github.com/shipmentsh/tscore/releases/download}/${ASSET%-*-*.tar.xz}/$ASSET"
+  if ! curl -fsSL --retry 4 --retry-all-errors "$URL" -o "$ASSET"; then
     rm -f "$ASSET"
-    echo "$ASSET didn't download or didn't match its sha256 in prebuilt.txt, so scriptc builds from source" >&2
+    echo "$URL didn't download: run tscore setup again, or $SOURCE" >&2
+    exit 1
   fi
+  if [ "$(sha256 < "$ASSET")" != "$SUM" ]; then
+    rm -f "$ASSET"
+    echo "$ASSET didn't match its sha256 in prebuilt.txt, so it wasn't used: $SOURCE" >&2
+    exit 1
+  fi
+  rm -rf native built cache src src.partial patched
+  tar -xJf "$ASSET"
+  rm "$ASSET"
+  if fits; then
+    fetch_zig
+    own_cache
+    echo "scriptc $VERSION is in $(pwd)"
+    exit 0
+  fi
+  rm -rf native built
+  echo "$ASSET was packed without the packs this setup asks for ($EXTRAS), so scriptc builds from source" >&2
 fi
 for tool in git node pnpm; do
   command -v "$tool" >/dev/null || { echo "scriptc's build needs $tool on PATH" >&2; exit 1; }
 done
+# The build before stays usable until this one can start.
+rm -rf built cache
+fetch_zig
+PATH="$(pwd)/zig:$PATH"
 
 KEPT=
 if [ ! -d src ] || [ "$(cat patched 2>/dev/null)" != "$PATCHED" ]; then
@@ -129,7 +162,6 @@ pnpm build
 # scriptc publishes its LLVM helper prebuilt; a source build makes one only from a local LLVM.
 case "$OS-$ARCH" in
   Darwin-arm64) HELPER=darwin-arm64 SUM=a164203f20f1a2763e408c39ce44f3d56d085e19d2c576083db224a4a76a4ffa ;;
-  Darwin-x64) HELPER=darwin-x64 SUM=66a8f66a0f85272b6643ff4a0b01ebae96ed0581919435a6455aba8b8a6e1b89 ;;
   Linux-arm64) HELPER=linux-arm64-gnu SUM=11353c74fba387fd53cdd6152f0f0fb568a0ded73b62932dd38ea3a888efdd25 ;;
   Linux-x64) HELPER=linux-x64-gnu SUM=7ffc361d9758014912d227ba9851f4b3ed071292d31a9a2a4610ecbe41dcd27e ;;
   Windows-x64) HELPER=win32-x64-msvc SUM=6c2ae0969c33438a52dbba147e84b2b17ff45d1d618d10e155c5df4c09e4c5e6 ;;
@@ -188,4 +220,6 @@ fi
 rm -rf ../.scriptc ../cli.profdata
 cd ..
 
+echo "$ASSET" > asset
 echo "$STAMP" > built
+own_cache

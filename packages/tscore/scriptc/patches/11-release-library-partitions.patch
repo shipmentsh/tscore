@@ -1,0 +1,278 @@
+Release libraries compile in parallel partitions too, as release executables do.
+
+A library's release build sent its whole program to the LLVM helper as one module, so -O2 ran on one thread: a core
+that pulls in fdn spent about 15 s of a 24 s build on one core of ten. A release library now takes the helper's
+partitions, as a release executable does (imports of small functions across partitions for inlining, or the whole
+module optimized at once when one partition would hold most of it), and keeps them as archive members, as 04 does for
+dev libraries. It now takes 12 s. A WebAssembly library still links one object. The library-mode test now checks
+both postures, linking and running a C probe on each archive. Needs 04. Upstream candidate, with 04.
+
+diff --git a/packages/compiler/src/backend/library-pack.ts b/packages/compiler/src/backend/library-pack.ts
+--- a/packages/compiler/src/backend/library-pack.ts
++++ b/packages/compiler/src/backend/library-pack.ts
+@@ -189,14 +189,14 @@
+           })
+         ).outputPaths;
+       const source = options.programSource ?? (await readFile(options.cPath, "utf8"));
+-      // A dev library keeps the helper's cached, parallel partitions as
+-      // archive members, as an executable links them: an edit recompiles only
+-      // the partitions it changes, and no relocatable link merges them (Apple's
+-      // drops DWARF).
++      // A library keeps the helper's cached, parallel partitions as archive
++      // members, as an executable links them: an edit recompiles only the
++      // partitions it changes, a release build optimizes them on every
++      // thread, and no relocatable link merges them (Apple's drops DWARF).
+       const program = await emit(
+         source,
+         `${stem}.o`,
+-        optimization === "dev" ? nativeProgramPartitions(Buffer.byteLength(source), true) : 1,
++        nativeProgramPartitions(Buffer.byteLength(source), optimization === "dev"),
+       );
+       const roots = [...program];
+       if (options.identityLlvmSource !== undefined)
+diff --git a/packages/compiler/src/native/compiler.ts b/packages/compiler/src/native/compiler.ts
+--- a/packages/compiler/src/native/compiler.ts
++++ b/packages/compiler/src/native/compiler.ts
+@@ -465,11 +465,11 @@
+     profile?: NativeProfileOptions,
+     llvmDigest?: () => string,
+   ): NativeObjects {
+-    // A dev library keeps the helper's cached, parallel partitions as archive
++    // A library keeps the helper's cached, parallel partitions as archive
+     // members, as an executable links them. A WebAssembly library links one
+     // object.
+     const partitions =
+-      library && (optimization !== "dev" || this.toolchain.target.platform === "wasi")
++      library && this.toolchain.target.platform === "wasi"
+         ? 1
+         : nativeProgramPartitions(statSync(input).size, optimization === "dev");
+     return this.emitObject(
+diff --git a/tests/harness/library-mode.test.ts b/tests/harness/library-mode.test.ts
+--- a/tests/harness/library-mode.test.ts
++++ b/tests/harness/library-mode.test.ts
+@@ -249,115 +249,120 @@
+     expect([...undef].filter((s) => loopish.test(s))).toEqual([]);
+   });
+ 
+-  /* ── dev partitions: the helper's partitions as archive members ───────── */
++  /* ── partitions: the helper's partitions as archive members ───────────── */
+ 
+-  test("a dev library keeps its program partitions as archive members", async () => {
+-    // Eight modules of chained functions: the program text passes the size
+-    // at which a dev build divides it, and the chain crosses partitions.
+-    const dir = join(cacheDir, `partitions-${emission}`);
+-    rmSync(dir, { recursive: true, force: true });
+-    mkdirSync(dir, { recursive: true });
+-    const modules = 8;
+-    const steps = 6;
+-    for (let m = 0; m < modules; m++) {
+-      const lines = m === 0 ? [] : [`import { step${m - 1}_${steps - 1} } from "./m${m - 1}.js";`];
+-      for (let i = 0; i < steps; i++) {
+-        const previous =
+-          i > 0 ? `step${m}_${i - 1}(x)` : m > 0 ? `step${m - 1}_${steps - 1}(x)` : "x";
+-        lines.push(
+-          `${i === steps - 1 ? "export " : ""}function step${m}_${i}(x: number): number {`,
+-          `  return ${previous} + ${m * steps + i};`,
+-          "}",
+-        );
++  test.each(["dev", "release"] as const)(
++    "a %s library keeps its program partitions as archive members",
++    async (optimization) => {
++      // Modules of chained functions: the program text passes the size at which
++      // the build divides it, larger for release, and the chain crosses
++      // partitions.
++      const dir = join(cacheDir, `partitions-${emission}-${optimization}`);
++      rmSync(dir, { recursive: true, force: true });
++      mkdirSync(dir, { recursive: true });
++      const modules = optimization === "dev" ? 8 : 48;
++      const steps = 6;
++      for (let m = 0; m < modules; m++) {
++        const lines =
++          m === 0 ? [] : [`import { step${m - 1}_${steps - 1} } from "./m${m - 1}.js";`];
++        for (let i = 0; i < steps; i++) {
++          const previous =
++            i > 0 ? `step${m}_${i - 1}(x)` : m > 0 ? `step${m - 1}_${steps - 1}(x)` : "x";
++          lines.push(
++            `${i === steps - 1 ? "export " : ""}function step${m}_${i}(x: number): number {`,
++            `  return ${previous} + ${m * steps + i};`,
++            "}",
++          );
++        }
++        writeFileSync(join(dir, `m${m}.ts`), `${lines.join("\n")}\n`);
+       }
+-      writeFileSync(join(dir, `m${m}.ts`), `${lines.join("\n")}\n`);
+-    }
+-    const last = `step${modules - 1}_${steps - 1}`;
+-    writeFileSync(
+-      join(dir, "lib.ts"),
+-      `import { ${last} } from "./m${modules - 1}.js";\nexport function sum(x: number): number {\n  return ${last}(x);\n}\n`,
+-    );
+-    const profilePath = join(dir, "profile.json");
+-    writeFileSync(
+-      profilePath,
+-      JSON.stringify({
+-        profile_format: 1,
+-        name: "conformance-partitions",
+-        entry: join(dir, "lib.ts"),
+-        emission,
+-        optimization: "dev",
+-        abi: {
+-          prefix: "pt_",
+-          init_symbol: "pt_init",
+-          sink_register_symbol: "pt_set_panic_sink",
+-          collect_symbol: "pt_collect",
+-          result_reset_symbol: null,
+-        },
+-        exports: [{ export: "sum", symbol: "pt_sum", params: ["f64"], returns: "f64" }],
+-      }),
+-    );
+-    const result = await compileLibrary({ profilePath, outDir: dir, sanitize: false });
+-    if (!result.ok) throw new Error(result.diagnostics.map((d) => d.message).join("\n"));
+-    const archive = result.archivePath;
+-
+-    const members = execFileSync("ar", ["t", archive], { encoding: "utf8" }).split("\n");
+-    const program = members.filter((name) => /^lib\.lib(\.part\d+)?\.o$/.test(name));
+-    expect(program.length).toBeGreaterThan(1);
+-    expect(program.sort()).toEqual(
+-      [
+-        "lib.lib.o",
+-        ...Array.from({ length: program.length - 1 }, (_, i) => `lib.lib.part${i + 1}.o`),
+-      ].sort(),
+-    );
+-    const { defined, undef } = nmSymbols(archive);
+-    expect([...defined].filter((s) => s.startsWith("pt_")).sort()).toEqual([
+-      "pt_collect",
+-      "pt_init",
+-      "pt_set_panic_sink",
+-      "pt_sum",
+-    ]);
+-    expect([...undef].filter((s) => s.startsWith("pt_"))).toEqual([]);
+-    // No relocatable link merged the partitions, so each keeps its debug
+-    // information, on Apple targets too.
+-    const headers = spawnSync("objdump", ["-h", archive], { encoding: "utf8" });
+-    if (headers.status === 0) {
+-      const withDwarf = new Set<string>();
+-      let member = "";
+-      for (const line of headers.stdout.split("\n")) {
+-        member = /([\w.-]+\.o)\)?:\s+file format/.exec(line)?.[1] ?? member;
+-        if (/debug_info/.test(line)) withDwarf.add(member);
+-      }
+-      expect(program.filter((name) => withDwarf.has(name)).length).toBeGreaterThan(1);
+-    }
++      const last = `step${modules - 1}_${steps - 1}`;
++      writeFileSync(
++        join(dir, "lib.ts"),
++        `import { ${last} } from "./m${modules - 1}.js";\nexport function sum(x: number): number {\n  return ${last}(x);\n}\n`,
++      );
++      const profilePath = join(dir, "profile.json");
++      writeFileSync(
++        profilePath,
++        JSON.stringify({
++          profile_format: 1,
++          name: "conformance-partitions",
++          entry: join(dir, "lib.ts"),
++          emission,
++          optimization,
++          abi: {
++            prefix: "pt_",
++            init_symbol: "pt_init",
++            sink_register_symbol: "pt_set_panic_sink",
++            collect_symbol: "pt_collect",
++            result_reset_symbol: null,
++          },
++          exports: [{ export: "sum", symbol: "pt_sum", params: ["f64"], returns: "f64" }],
++        }),
++      );
++      const result = await compileLibrary({ profilePath, outDir: dir, sanitize: false });
++      if (!result.ok) throw new Error(result.diagnostics.map((d) => d.message).join("\n"));
++      const archive = result.archivePath;
+ 
+-    writeFileSync(
+-      join(dir, "probe.c"),
+-      [
+-        "#include <stdint.h>",
+-        "#include <stdio.h>",
+-        "extern void pt_init(void);",
+-        "extern void pt_set_panic_sink(void (*fn)(void *, const uint8_t *, size_t, uint64_t), void *ctx);",
+-        "extern double pt_sum(double x);",
+-        "static void sink(void *ctx, const uint8_t *msg, size_t len, uint64_t addr) {",
+-        "  (void)ctx; (void)msg; (void)len; (void)addr;",
+-        '  printf("UNEXPECTED SINK\\n");',
+-        "}",
+-        "int main(void) {",
+-        "  pt_set_panic_sink(sink, NULL);",
+-        "  pt_init();",
+-        '  printf("sum: %.0f\\n", pt_sum(1));',
+-        "  return 0;",
+-        "}",
+-        "",
+-      ].join("\n"),
+-    );
+-    const bin = join(dir, "probe");
+-    execFileSync("clang", ["-std=c11", join(dir, "probe.c"), archive, "-lm", "-o", bin]);
+-    const run = runProbe(bin);
+-    expect(run.status, run.stderr).toBe(0);
+-    expect(run.stdout).toBe(`sum: ${1 + ((modules * steps - 1) * modules * steps) / 2}\n`);
+-  });
++      const members = execFileSync("ar", ["t", archive], { encoding: "utf8" }).split("\n");
++      const program = members.filter((name) => /^lib\.lib(\.part\d+)?\.o$/.test(name));
++      expect(program.length).toBeGreaterThan(1);
++      expect(program.sort()).toEqual(
++        [
++          "lib.lib.o",
++          ...Array.from({ length: program.length - 1 }, (_, i) => `lib.lib.part${i + 1}.o`),
++        ].sort(),
++      );
++      const { defined, undef } = nmSymbols(archive);
++      expect([...defined].filter((s) => s.startsWith("pt_")).sort()).toEqual([
++        "pt_collect",
++        "pt_init",
++        "pt_set_panic_sink",
++        "pt_sum",
++      ]);
++      expect([...undef].filter((s) => s.startsWith("pt_"))).toEqual([]);
++      // No relocatable link merged the partitions, so each keeps its debug
++      // information, on Apple targets too.
++      const headers = spawnSync("objdump", ["-h", archive], { encoding: "utf8" });
++      if (optimization === "dev" && headers.status === 0) {
++        const withDwarf = new Set<string>();
++        let member = "";
++        for (const line of headers.stdout.split("\n")) {
++          member = /([\w.-]+\.o)\)?:\s+file format/.exec(line)?.[1] ?? member;
++          if (/debug_info/.test(line)) withDwarf.add(member);
++        }
++        expect(program.filter((name) => withDwarf.has(name)).length).toBeGreaterThan(1);
++      }
+ 
++      writeFileSync(
++        join(dir, "probe.c"),
++        [
++          "#include <stdint.h>",
++          "#include <stdio.h>",
++          "extern void pt_init(void);",
++          "extern void pt_set_panic_sink(void (*fn)(void *, const uint8_t *, size_t, uint64_t), void *ctx);",
++          "extern double pt_sum(double x);",
++          "static void sink(void *ctx, const uint8_t *msg, size_t len, uint64_t addr) {",
++          "  (void)ctx; (void)msg; (void)len; (void)addr;",
++          '  printf("UNEXPECTED SINK\\n");',
++          "}",
++          "int main(void) {",
++          "  pt_set_panic_sink(sink, NULL);",
++          "  pt_init();",
++          '  printf("sum: %.0f\\n", pt_sum(1));',
++          "  return 0;",
++          "}",
++          "",
++        ].join("\n"),
++      );
++      const bin = join(dir, "probe");
++      execFileSync("clang", ["-std=c11", join(dir, "probe.c"), archive, "-lm", "-o", bin]);
++      const run = runProbe(bin);
++      expect(run.status, run.stderr).toBe(0);
++      expect(run.stdout).toBe(`sum: ${1 + ((modules * steps - 1) * modules * steps) / 2}\n`);
++    },
++  );
++
+   /* ── K12: the npm posture's compile side ─────────────────────────────── */
+ 
+   test("K12: an eligible npm package (and its own dep) compiles statically", async () => {

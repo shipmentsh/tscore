@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 
 import { fail } from "../errors.ts";
 import { run } from "../tools.ts";
@@ -38,10 +38,8 @@ export function scriptc(args: string[], cwd: string, crossTarget?: string, signa
     SCRIPTC_TARGET: crossTarget,
   };
   if (!crossTarget) delete env.SCRIPTC_TARGET;
-  // scriptc keys its caches on its own version and compiler files, not on the runtime packs our patches rebuild, so
-  // they live beside the build, which setup empties whenever the patches change.
-  env.SCRIPTC_CACHE_DIR ??= join(scriptcHome(), "cache", "build");
-  env.SCRIPTC_STATE_DIR ??= join(scriptcHome(), "cache", "compiler");
+  env.SCRIPTC_CACHE_DIR ??= join(scriptcCache(), "build");
+  env.SCRIPTC_STATE_DIR ??= join(scriptcCache(), "compiler");
   return run([...scriptcCommand(), ...args], { cwd, env, signal });
 }
 
@@ -51,6 +49,11 @@ export function scriptcHome(): string {
     ? resolve(process.env.TSCORE_SCRIPTC, "../../../../..")
     : installedScriptc;
 }
+
+/** scriptc's caches: in ~/.tscore/cache, which CI can keep between builds, and which setup empties when the patches
+ * change, as scriptc keys them on its own version and not on our patches; for TSCORE_SCRIPTC's build, beside it. */
+export const scriptcCache = () =>
+  process.env.TSCORE_SCRIPTC ? join(scriptcHome(), "cache") : join(dirname(installedScriptc), "cache");
 
 /** Where the runtime packs are: beside the native compiler, as a prebuilt scriptc has them, else in the source tree. */
 export function runtimePacks() {
@@ -70,7 +73,7 @@ function scriptcCommand(): string[] {
   const cli = join(installedScriptc, "src", "packages", "cli", "dist", "main.js");
   if (existsSync(cli)) return [process.execPath, cli];
   fail(
-    `no scriptc in ${installedScriptc}: run tscore setup once, which downloads it, or builds it in about twenty minutes where there's no prebuilt one for this system`,
+    `no scriptc in ${installedScriptc}: run tscore setup once, which downloads it, or builds it in 35 to 40 minutes where there's no prebuilt one for this system`,
     "setup",
   );
 }

@@ -1,18 +1,19 @@
 #!/bin/sh
 # Packs what setup.sh built in the folder given as the prebuilt scriptc setup.sh downloads: the native compiler, the
-# runtime packs it links, beside it, and the stamp. Writes scriptc-<version>-<patches>-<system>.tar.xz into the second
-# folder, and prints its line for prebuilt.txt.
+# runtime packs it links, beside it, Zig where it has it, and the stamp. Writes it into the second folder under the name setup.sh looks for,
+# scriptc-<version>-<patches>-<system>.tar.xz, and prints its line for prebuilt.txt. Any packs named after the folders,
+# such as android, must be in the build, so a prebuilt never lacks one that setup would then build from source for.
 set -eu
-: "${2:?usage: pack.sh <folder> <out>}"
+: "${2:?usage: pack.sh <folder> <out> [android] [arm64]}"
 mkdir -p "$2"
 OUT="$(cd "$2" && pwd)"
 cd "$1"
-[ -x native/bin/scriptc ] || { echo "$(pwd) has no native compiler to pack" >&2; exit 1; }
-STAMP="$(cat built)"
-VERSION="${STAMP%% *}"
-PATCHED="$(echo "$STAMP" | cut -d' ' -f2 | cut -c1-12)"
-SYSTEM="$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m | sed -e s/aarch64/arm64/ -e s/x86_64/x64/)"
-ASSET="scriptc-${VERSION#v}-$PATCHED-$SYSTEM.tar.xz"
+shift 2
+[ -x "native/bin/scriptc" ] || [ -x "native/bin/scriptc.exe" ] || { echo "$(pwd) has no native compiler to pack" >&2; exit 1; }
+for extra in "$@"; do
+  case "$(cat built) " in *" $extra "*) ;; *) echo "$(pwd) was built without the $extra pack" >&2; exit 1 ;; esac
+done
+ASSET="$(cat asset)"
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
@@ -31,10 +32,13 @@ for each in native/lib/*; do
     *) cp -R "$each" "$STAGE/native/lib" ;;
   esac
 done
+# Zig too, where the build has it, as ziglang.org is far slower to download from than a release.
+PARTS="built native"
+if [ -d zig ]; then cp -R zig "$STAGE" && PARTS="$PARTS zig"; fi
 if command -v xz >/dev/null; then
-  tar -cf - -C "$STAGE" built native | xz -T0 -6 > "$OUT/$ASSET"
+  tar -cf - -C "$STAGE" $PARTS | xz -T0 -6 > "$OUT/$ASSET"
 else
-  tar -cJf "$OUT/$ASSET" -C "$STAGE" built native
+  tar -cJf "$OUT/$ASSET" -C "$STAGE" $PARTS
 fi
 SUM="$(if command -v shasum >/dev/null; then shasum -a 256; else sha256sum; fi < "$OUT/$ASSET" | cut -d' ' -f1)"
 echo "$ASSET $SUM"
