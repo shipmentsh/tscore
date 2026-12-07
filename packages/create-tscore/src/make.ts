@@ -3,6 +3,7 @@ import path from "node:path";
 
 import tscore from "../../tscore/package.json" with { type: "json" };
 import type { App } from "./ask.ts";
+import { runs, script } from "./manager.ts";
 import { folderOf, withAppleDevices } from "./platforms.ts";
 import type { Platform } from "./platforms.ts";
 import { rename } from "./rename.ts";
@@ -73,12 +74,38 @@ const setPackage = ({ dir, folder, picks }: App) => {
 const writeGitignore = ({ dir }: App) =>
   fs.writeFileSync(path.join(dir, ".gitignore"), `${IGNORED.join("\n")}\n`);
 
+/** AGENTS.md lists how to build only the picked platforms' apps, run with this package manager. */
+const setAgents = ({ dir, picks }: App, apps: string[]) => {
+  const mac = picks.includes("mac");
+  const ios = picks.some((pick) => pick === "iphone" || pick === "ipad");
+  const both = " for iPhone and iPad, with `-destination generic/platform=macOS` for the Mac.";
+  edit(path.join(dir, "AGENTS.md"), (text) =>
+    text
+      .split("\n")
+      .filter((line) => {
+        const folder = /^- `(\w+)\/`:/.exec(line)?.[1];
+        return !folder || apps.includes(folder);
+      })
+      .map((line) => {
+        if (!line.startsWith("- `apple/`") || (mac && ios)) return line;
+        const one = line.replace(both, ".");
+        return mac
+          ? one.replace("'generic/platform=iOS Simulator'", "generic/platform=macOS")
+          : one;
+      })
+      .join("\n")
+      .replaceAll("`npx ", `\`${runs} `)
+      .replace(/`npm (?:run )?(\w+)`/g, (_, name: string) => `\`${script(name)}\``),
+  );
+};
+
 /** Makes the app from the starter, with the picked platforms' apps, renamed from hello. */
 export const makeApp = (app: App) => {
   const { dir, picks } = app;
   const apps = [...new Set(picks.map(folderOf))];
   copyStarter(dir, apps);
-  rename(dir, apps, app);
+  rename(dir, [...apps, "AGENTS.md"], app);
+  setAgents(app, apps);
   setAppleDevices(app, picks);
   setPackage(app);
   writeGitignore(app);

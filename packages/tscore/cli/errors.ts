@@ -3,9 +3,13 @@ import { describe, type Problem } from "./surface/problems.ts";
 /** Problems at lines of the core: the checker's, the surface's and scriptc's. */
 export class BuildError extends Error {
   readonly problems: Problem[];
-  constructor(problems: Problem[]) {
-    super(describe(problems));
+  readonly warnings: Problem[];
+  constructor(problems: Problem[], warnings: Problem[] = []) {
+    super(
+      [describe(warnings, "warning"), describe(problems)].filter((text) => text !== "").join("\n"),
+    );
     this.problems = problems;
+    this.warnings = warnings;
   }
 }
 

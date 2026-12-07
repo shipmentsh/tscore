@@ -47,6 +47,15 @@ function objectArgument(made: ts.Node | undefined, index: number) {
 export function callOptions(made: ts.Node | undefined, index: number): Map<string, string> {
   const options = new Map<string, string>();
   for (const property of objectArgument(made, index)) {
+    if (
+      isShorthandPropertyAssignment(property) &&
+      !(isIdentifier(property.name) && property.name.text === "sample")
+    )
+      fail(
+        property,
+        "surface-options",
+        "write this option as name: literal, so tscore build can read it",
+      );
     if (!isPropertyAssignment(property) || !isIdentifier(property.name)) continue;
     const key = property.name.text;
     const value = property.initializer;
@@ -63,9 +72,25 @@ export function callOptions(made: ts.Node | undefined, index: number): Map<strin
 /** The sample a value was made with, as JSON: state(x, { sample: [...] }). It must be a literal, as previews read it without the core. */
 export function sampleOf(reader: Reader, made: ts.Node | undefined): string | undefined {
   const property = objectArgument(made, 1).find(
-    (p) => isPropertyAssignment(p) && isIdentifier(p.name) && p.name.text === "sample",
-  ) as ts.PropertyAssignment | undefined;
-  return property ? JSON.stringify(literal(reader, property.initializer, true)) : undefined;
+    (p) =>
+      (isPropertyAssignment(p) || isShorthandPropertyAssignment(p)) &&
+      isIdentifier(p.name) &&
+      p.name.text === "sample",
+  );
+  if (isPropertyAssignment(property))
+    return JSON.stringify(literal(reader, property.initializer, true));
+  if (!isShorthandPropertyAssignment(property)) return undefined;
+  // { sample } names a const, as { sample: sample } does.
+  const declaration = reader.checker.getShorthandAssignmentValueSymbol(property)?.valueDeclaration;
+  return JSON.stringify(literal(reader, constValue(declaration) ?? property.name, true));
+}
+
+/** What a const was made with: a let or var could change before a preview reads it. */
+function constValue(declaration: ts.Node | undefined): ts.Expression | undefined {
+  return isVariableDeclaration(declaration) &&
+    (ts.getCombinedNodeFlags(declaration) & ts.NodeFlags.Const) !== 0
+    ? declaration.initializer
+    : undefined;
 }
 
 /** The value a state was made with, as JSON, when it's a literal: state(true), state([...]). */
@@ -98,13 +123,8 @@ function literal(reader: Reader, node: ts.Expression, strict: boolean): unknown 
   if (node.kind === ts.SyntaxKind.NullKeyword || (isIdentifier(node) && node.text === "undefined"))
     return null;
   if (isIdentifier(node)) {
-    const declaration = reader.checker.getSymbolAtLocation(node)?.valueDeclaration;
-    if (
-      isVariableDeclaration(declaration) &&
-      declaration.initializer &&
-      (ts.getCombinedNodeFlags(declaration) & ts.NodeFlags.Const) !== 0
-    )
-      return literal(reader, declaration.initializer, strict);
+    const made = constValue(reader.checker.getSymbolAtLocation(node)?.valueDeclaration);
+    if (made) return literal(reader, made, strict);
   }
   if (isArrayLiteralExpression(node))
     return whole(node.elements.nodes.map((element) => literal(reader, element, strict)));

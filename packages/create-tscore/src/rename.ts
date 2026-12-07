@@ -8,10 +8,10 @@ const walk = (dir: string): string[] =>
     return entry.isDirectory() ? [...walk(file), file] : [file];
   });
 
-/** Renames hello to the new app in the app folders' files and paths. core/ keeps its own words. */
+/** Renames hello to the new app in these folders' and files' text and paths. core/ keeps its own words. */
 export const rename = (
   dir: string,
-  folders: string[],
+  places: string[],
   { name, pascal, id }: { name: string; pascal: string; id: string },
 ) => {
   const words: Record<string, string> = {
@@ -27,8 +27,8 @@ export const rename = (
       /dev\.tscore\.Hello|dev\.tscore\.hello|dev\/tscore\/hello|Hello|hello/g,
       (word) => words[word]!,
     );
-  for (const folder of folders)
-    for (const file of walk(path.join(dir, folder))) {
+  for (const place of places.map((entry) => path.join(dir, entry)))
+    for (const file of fs.statSync(place).isDirectory() ? walk(place) : [place]) {
       if (fs.statSync(file).isDirectory() || /\.(jar|png|jpg|ico|webp)$/.test(file)) continue;
       const before = fs.readFileSync(file, "utf8");
       const after = swap(before);

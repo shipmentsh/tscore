@@ -19,6 +19,8 @@ import {
   expectNoFailures,
   host,
   nextNative,
+  openModel,
+  release,
   reset,
   setOnline,
 } from "../src/testing.ts";
@@ -174,6 +176,22 @@ test("a screen model that fails to open stops the derived values it made", async
   source.set(2);
   expect(runs).toBe(1);
   expect(host.failures).toEqual(["broken couldn't open: no model today"]);
+});
+
+test("a test opens a screen model, and releases it or leaves it to reset", () => {
+  const ended: string[] = [];
+  const title = state("Oat milk");
+  const screen = (name: string) => {
+    onCleanup(() => ended.push(name));
+    return { shown: derived(() => title.get().toUpperCase()) };
+  };
+  const first = openModel(screen, "first");
+  openModel(screen, "second");
+  expect(first.shown.get()).toBe("OAT MILK");
+  release(first);
+  expect(ended).toEqual(["first"]);
+  reset();
+  expect(ended).toEqual(["first", "second"]);
 });
 
 test("a screen model's cleanups run when it's released, and onCleanup outside one throws", () => {

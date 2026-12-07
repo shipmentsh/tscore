@@ -40,8 +40,7 @@ export const firstSteps = (dir: string, installed: boolean) => {
 /** How this package manager runs a package's command. */
 export const runs = { npm: "npx", pnpm: "pnpm exec", yarn: "yarn", bun: "bunx" }[manager] ?? "npx";
 
-/** The shortest way this package manager runs a script: npm needs `run` but for test, and `bun test` is Bun's own runner. */
+/** How this package manager runs a script. `run` keeps it from the tool's own commands, such as `bun build`, `bun test`
+ * and `yarn check`; npm, pnpm and yarn run `test` without it. */
 export const script = (name: string) =>
-  (manager === "npm" && name !== "test") || (manager === "bun" && name === "test")
-    ? `${manager} run ${name}`
-    : `${manager} ${name}`;
+  name === "test" && manager !== "bun" ? `${manager} test` : `${manager} run ${name}`;

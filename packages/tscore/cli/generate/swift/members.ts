@@ -76,6 +76,9 @@ export function receiver({ values, events }: Holder, inModel: boolean): string {
         `      case (.event, "${value.name}"): try ${inModel ? `${value.name}Events` : name(value.name)}.send(value)`,
     ),
   ];
+  // With nothing to decode, a catch would be unreachable, which Swift warns about.
+  if (cases.length === 0)
+    return `  private func receive(_ kind: Engine.ValueKind, _ name: String, _ value: String, _ echo: Int) {}`;
   return `  private func receive(_ kind: Engine.ValueKind, _ name: String, _ value: String, _ echo: Int) {
     do {
       switch (kind, name) {

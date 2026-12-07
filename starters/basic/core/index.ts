@@ -4,7 +4,7 @@ export type Note = { id: string; title: string };
 
 export const notes = state<Note[]>([], {
   keep: true,
-  sample: [{ id: "1", title: "Buy milk" }],
+  sample: [{ id: "1", title: "Buy oat milk" }],
 });
 
 export async function addNote(title: string) {

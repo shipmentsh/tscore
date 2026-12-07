@@ -1,5 +1,5 @@
 import { BuildError } from "../errors.ts";
-import { readSurface } from "../surface/index.ts";
+import { readSurface, readSurfaceParts } from "../surface/index.ts";
 import { SurfaceError, type Problem } from "../surface/problems.ts";
 import type { Surface } from "../surface/types.ts";
 import { isCallExpression, isIdentifier, isNewExpression, position, ts } from "../syntax.ts";
@@ -70,3 +70,7 @@ function evalCalls(program: ts.Program): Problem[] {
       ts.walkPreorder(file, visit);
   return problems;
 }
+
+/** What of the surface reads, for scriptc to compile when the rest has problems. */
+export const readablePart = (project: Project): Surface =>
+  readSurfaceParts(project.program, project.entry).surface;

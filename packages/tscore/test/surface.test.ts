@@ -9,6 +9,7 @@ import { check } from "../cli/build/check.ts";
 import { checkCompiles } from "../cli/build/core.ts";
 import { loadProject, type Project } from "../cli/build/project.ts";
 import { installedScriptc } from "../cli/build/scriptc.ts";
+import { checkedOrAll } from "../cli/commands/check.ts";
 import { BuildError } from "../cli/errors.ts";
 import { csharpFile } from "../cli/generate/csharp/index.ts";
 import { entryFile } from "../cli/generate/entry.ts";
@@ -340,6 +341,19 @@ test.skipIf(!existsSync(installedScriptc) && !process.env.TSCORE_SCRIPTC)(
 );
 
 test.skipIf(!existsSync(installedScriptc) && !process.env.TSCORE_SCRIPTC)(
+  "a surface problem and what scriptc can't compile, in one check",
+  async () => {
+    const source =
+      "export function sync(): number {\n  return 1;\n}\nexport async function first(): Promise<number> {\n  const handler: ProxyHandler<{ a: number }> = { get: () => 2 };\n  return new Proxy({ a: 1 }, handler).a;\n}\n";
+    expect(await problemsIn(source, checkedOrAll)).toEqual([
+      "core/index.ts:1 surface-sync-function",
+      "core/index.ts:5 SC2020 with a fix",
+      "core/index.ts:6 SC2004 with a fix",
+    ]);
+  },
+);
+
+test.skipIf(!existsSync(installedScriptc) && !process.env.TSCORE_SCRIPTC)(
   "what scriptc can't compile, found by check without compiling",
   async () => {
     const source =
@@ -391,6 +405,24 @@ test.skipIf(!existsSync(installedScriptc) && !process.env.TSCORE_SCRIPTC)(
     }
   },
 );
+
+test("a sample named by shorthand, and other options that must be written out", async () => {
+  const source = (option: string) =>
+    [
+      'import { state } from "tscore";',
+      'const sample = ["Oat milk"];',
+      "const keep = true;",
+      `export const notes = state<string[]>([], { ${option} });`,
+      "",
+    ].join("\n");
+  let found: ReturnType<typeof check> | undefined;
+  expect(await problemsIn(source("sample"), (project) => (found = check(project)))).toEqual([]);
+  expect(found!.states[0]?.sample).toBe('["Oat milk"]');
+  expect(await problemsIn(source("keep"))).toEqual(["core/index.ts:4 surface-options"]);
+  expect(await problemsIn(source("sample").replace("const sample", "let sample"))).toEqual([
+    "core/index.ts:4 surface-sample",
+  ]);
+});
 
 test("samples for previews, read as JSON", () => {
   expect(surface.states.find((value) => value.name === "notes")?.sample).toBe(

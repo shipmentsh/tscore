@@ -17,6 +17,10 @@ export const usage = `tscore: one TypeScript core, compiled to native, under Swi
   tscore dev [entry] --core               run the core in Node with no app: JSON calls in, JSON lines out
   tscore check [entry] [--json]           type-check the core, read its API, and find what scriptc can't
                                           compile, with a dev build for this system (--json prints the API)
+  tscore api <swift|kotlin|csharp|rust> [entry] [--package <name>] [--namespace <name>]
+                                          print the core's API in that language, on any system, to read
+                                          the names the app calls (the package or namespace is app unless
+                                          given)
   tscore build [entry] [--target <target>]
                                           compile it for macos, ios, ios-simulator, android, windows or
                                           linux (by default, this system's own)

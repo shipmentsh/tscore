@@ -6,6 +6,8 @@ export type CoreMessage = {
   value?: string;
   error?: { name: string; message: string; code: string; stack: string };
   ms?: number;
+  /** The screen model a state or event belongs to. */
+  model?: number;
   target?: number;
   url?: string;
   method?: string;

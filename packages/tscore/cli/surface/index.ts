@@ -14,6 +14,16 @@ import type { Named, Surface } from "./types.ts";
 import { valueKind, valueOf } from "./values.ts";
 
 export function readSurface(program: ts.Program, entry: string): Surface {
+  const { surface, problems } = readSurfaceParts(program, entry);
+  if (problems.length > 0) throw new SurfaceError(problems);
+  return surface;
+}
+
+/** The surface's readable parts, and the problems of the rest: enough to compile the core and find its other problems. */
+export function readSurfaceParts(
+  program: ts.Program,
+  entry: string,
+): { surface: Surface; problems: Problem[] } {
   const reader = createReader(program);
   const source = program.getSourceFile(entry);
   if (!source) throw new Error(`${entry} isn't part of the program`);
@@ -36,9 +46,8 @@ export function readSurface(program: ts.Program, entry: string): Surface {
     collect(problems, () => readExport(reader, surface, budgets, name, exported));
   problems.push(...applyBudgets(budgets, surface.functions, entry));
   if (problems.length === 0) collect(problems, () => checkNames(reader, surface, module));
-  if (problems.length > 0) throw new SurfaceError(sorted(problems));
   surface.types = [...reader.named.values()].filter((type): type is Named => type !== null);
-  return surface;
+  return { surface, problems: sorted(problems) };
 }
 
 /** Refuses names that would meet in the generated APIs: members of one class, and classes named like a type. */

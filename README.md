@@ -13,7 +13,7 @@ Write your app's logic once in TypeScript. TScore compiles it to machine code fo
 
 ## Start
 
-Needs Node 24 or later. For agents, see [`docs/agents.md`](https://github.com/shipmentsh/tscore/tree/main/packages/tscore/docs/agents.md).
+Needs Node 24 or later. For agents, see [`docs/agents.md`](https://tscore.dev/docs/agents.md).
 
 ```sh
 npm create tscore my-app
@@ -54,7 +54,7 @@ export function Notes() {
       {list.map((note) => (
         <p key={note.id}>{note.title}</p>
       ))}
-      <button onClick={() => addNote("Milk")}>Add</button>
+      <button onClick={() => addNote("Oat milk")}>Add</button>
     </>
   );
 }
@@ -70,7 +70,7 @@ struct NotesView: View {
 
   var body: some View {
     List(core.notes) { Text($0.title) }
-    Button("Add") { Task { try await core.addNote(title: "Milk") } }
+    Button("Add") { Task { try? await core.addNote(title: "Oat milk") } }
   }
 }
 ```
@@ -86,7 +86,7 @@ fun NotesScreen(core: NotesCore) {
   val scope = rememberCoroutineScope()
 
   LazyColumn { items(notes) { Text(it.title) } }
-  Button({ scope.launch { core.addNote("Milk") } }) { Text("Add") }
+  Button({ scope.launch { core.addNote("Oat milk") } }) { Text("Add") }
 }
 ```
 
@@ -97,7 +97,7 @@ WinUI 3 or WPF on Windows.
 ```csharp
 public NotesCore Core { get; } = new NotesCore();
 
-private async void Add(object sender, RoutedEventArgs e) => await Core.AddNoteAsync("Milk");
+private async void Add(object sender, RoutedEventArgs e) => await Core.AddNoteAsync("Oat milk");
 ```
 
 ```xml
@@ -107,13 +107,13 @@ private async void Add(object sender, RoutedEventArgs e) => await Core.AddNoteAs
 
 ### Rust
 
-GTK 4 and libadwaita on Linux, with Rust 1.95 or newer from rustup: distributions' own Rust is often older.
+GTK 4, libadwaita and Rust 1.95 or newer on Linux.
 
 ```rust
 let core = NotesCore::new();
 
 core.connect_notes_notify(|core| println!("{} notes", core.notes().len()));
-core.add_note("Milk").await?;
+core.add_note("Oat milk").await?;
 ```
 
 ## Store data
@@ -200,7 +200,7 @@ Most TypeScript does, including npm packages such as zod, date-fns and TanStack 
 
 | Command                     | What it does                                                  |
 | --------------------------- | ------------------------------------------------------------- |
-| `tscore setup`              | Gets scriptc ahead of time. `tscore check` and builds get it themselves when it's missing or older than tscore's patches. |
+| `tscore setup`              | Gets scriptc ahead of time. |
 | `tscore check`              | Shows what won't compile.                                     |
 | `tscore build --target <t>` | Compiles the core for a platform.                             |
 | `tscore dev`                | Runs the core for the debug apps.                             |

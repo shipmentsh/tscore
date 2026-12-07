@@ -16,8 +16,12 @@ function shown(message: CoreMessage) {
   if (message.op === "reply") return;
   if (message.op === "fail") return write({ fail: message.error });
   if (message.op === "log") return write({ log: message.level, message: message.message });
-  write({ [message.op]: message.name, value: JSON.parse(message.value ?? "null") });
+  const model = message.model === undefined ? {} : { model: message.model };
+  write({ [message.op]: message.name, value: JSON.parse(message.value ?? "null"), ...model });
 }
+
+const usage =
+  'Each line is one of {"call": "addNote", "args": ["Oat milk"]}, {"input": "search", "value": "oat"}, {"open": "searchScreen", "args": []}, {"release": 1} or {"system": {"online": false}}';
 
 /** Runs the staged core in this process through Vite, with the Node host and the core's own grants. */
 export async function devCore(from: string, entry: string | undefined): Promise<void> {
@@ -48,30 +52,60 @@ export async function devCore(from: string, entry: string | undefined): Promise<
   ({ receive } = (await server.ssrLoadModule(join(staged, "entry.ts"))) as {
     receive: (json: string) => void;
   });
+  const signature = (fn: { name: string; params: { name: string }[] }) =>
+    `${fn.name}(${fn.params.map((param) => param.name).join(", ")})`;
   write({
     ready: project.className,
-    functions: surface.functions.map(
-      (fn) => `${fn.name}(${fn.params.map((param) => param.name).join(", ")})`,
-    ),
+    functions: surface.functions.map(signature),
+    ...(surface.models.length > 0 ? { models: surface.models.map(signature) } : {}),
   });
-  const calls: Promise<unknown>[] = [];
+  // Each call is waited for before the next line, so piped lines see what the ones before did.
+  const started: Promise<unknown>[] = [];
   for await (const line of createInterface({ input: process.stdin }))
-    if (line.trim() !== "") calls.push(call(line));
-  await Promise.all(calls);
+    if (line.trim() !== "") await handle(line);
+  await Promise.all(started);
   await server.close();
 
-  async function call(line: string) {
-    let request: { call?: unknown; args?: unknown };
+  /** Does what a line asks. Gives the call to wait for, if any. */
+  function handle(line: string): Promise<unknown> | void {
+    let request: Record<string, unknown> | null;
     try {
       request = JSON.parse(line);
     } catch {
-      return write({ error: 'Type a call as JSON, like {"call": "greet", "args": ["Ada"]}' });
+      return void write({ error: usage });
     }
-    const { call: name, args = [] } = request;
-    if (typeof name !== "string" || !Array.isArray(args))
-      return write({ error: 'A call is {"call": "<function>", "args": [...]}, args optional' });
+    if (typeof request !== "object" || request === null) return void write({ error: usage });
+    const { args = [], model } = request;
+    if (!Array.isArray(args) || (model !== undefined && typeof model !== "number"))
+      return void write({ error: usage });
+    if (typeof request.call === "string") {
+      const running = call(request.call, args, model);
+      if (request.wait !== false) return running;
+      return void started.push(running);
+    }
+    if (typeof request.input === "string")
+      return host.setInput(request.input, request.value, model ?? 0);
+    if (typeof request.open === "string") {
+      if (!surface.models.some((each) => each.name === request.open))
+        return void write({ error: `The core has no screen model named ${request.open}` });
+      return void write({ opened: request.open, model: host.open(request.open, args) });
+    }
+    if (typeof request.release === "number") return host.release(request.release);
+    const system = request.system as { active?: unknown; online?: unknown } | undefined;
+    if (typeof system === "object" && system !== null) {
+      const { active, online } = system;
+      if (typeof active === "boolean") host.system({ active });
+      if (typeof online === "boolean") host.system({ online });
+      return;
+    }
+    write({ error: usage });
+  }
+
+  async function call(name: string, args: unknown[], model: number | undefined) {
     // A failed call is already written, as the host's fail.
-    const reply = await host.call(name, args).catch(() => null);
-    if (reply !== null) write({ reply: name, value: JSON.parse(reply) });
+    const asked = model === undefined ? host.call(name, args) : host.callModel(model, name, args);
+    const reply = await asked.catch(() => null);
+    const at = model === undefined ? {} : { model };
+    if (reply !== null) write({ reply: name, value: JSON.parse(reply), ...at });
   }
 }

@@ -15,6 +15,9 @@ import type { Project } from "./project.ts";
 
 export type Language = "swift" | "kotlin" | "csharp" | "rust";
 
+export const isLanguage = (text: string | undefined): text is Language =>
+  text === "swift" || text === "kotlin" || text === "csharp" || text === "rust";
+
 /** Each language's file in dir, and its text. */
 const languages: Record<
   Language,
@@ -48,6 +51,24 @@ export function writeApi(
   dev: boolean,
   namespace = "",
 ): string {
+  if (language === "swift") writeHeader(project);
+  const [file, text] = apiFile(project, surface, language, dir, dev, namespace);
+  write(file, text);
+  return file;
+}
+
+/** The core's API in the language, as a release build writes it, for reading. */
+export const apiText = (project: Project, surface: Surface, language: Language, namespace: string) =>
+  apiFile(project, surface, language, "", false, namespace)[1];
+
+function apiFile(
+  project: Project,
+  surface: Surface,
+  language: Language,
+  dir: string,
+  dev: boolean,
+  namespace: string,
+): [string, string] {
   const options: ApiOptions = {
     name: project.name,
     className: project.className,
@@ -57,10 +78,7 @@ export function writeApi(
       ? { dev: { folder: reloadFolder(project), api: apiOf(surface), parts: apiParts(surface) } }
       : {}),
   };
-  if (language === "swift") writeHeader(project);
-  const [file, text] = languages[language](project, surface, dir, options, namespace);
-  write(file, text);
-  return file;
+  return languages[language](project, surface, dir, options, namespace);
 }
 
 /** The surface as one JSON manifest, so a diff shows what changed for native code. Returns its path. */

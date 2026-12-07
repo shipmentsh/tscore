@@ -19,8 +19,10 @@ struct ContentView: View {
 
   private func add() {
     Task {
-      try await core.addNote(title: title)
-      title = ""
+      do {
+        try await core.addNote(title: title)
+        title = ""
+      } catch {}
     }
   }
 }

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // The tscore command: checks and compiles a core, writes its native APIs, and talks to its running debug app.
 import { json, parse, usage } from "./args.ts";
+import { api } from "./commands/api.ts";
 import { build } from "./commands/build.ts";
 import { cargo } from "./commands/cargo.ts";
 import { check } from "./commands/check.ts";
@@ -12,7 +13,19 @@ import { xcframework } from "./commands/xcframework.ts";
 import { xcode } from "./commands/xcode.ts";
 import { BuildError, fail, messageOf, ToolError } from "./errors.ts";
 
-const commands = { dev, check, build, generate, xcframework, xcode, cargo, state, call, setup };
+const commands = {
+  dev,
+  check,
+  api,
+  build,
+  generate,
+  xcframework,
+  xcode,
+  cargo,
+  state,
+  call,
+  setup,
+};
 
 async function main() {
   const { positionals, values } = parse();
@@ -27,11 +40,15 @@ async function main() {
 function report(error: unknown) {
   const message = messageOf(error);
   if (json) {
-    const problems =
-      error instanceof BuildError
-        ? error.problems
-        : [{ id: error instanceof ToolError ? error.id : "internal", message }];
-    console.log(JSON.stringify({ ok: false, problems }));
+    if (error instanceof BuildError) {
+      const { problems, warnings } = error;
+      console.log(
+        JSON.stringify({ ok: false, problems, ...(warnings.length > 0 ? { warnings } : {}) }),
+      );
+    } else {
+      const id = error instanceof ToolError ? error.id : "internal";
+      console.log(JSON.stringify({ ok: false, problems: [{ id, message }] }));
+    }
   } else console.error(message);
   process.exit(1);
 }
