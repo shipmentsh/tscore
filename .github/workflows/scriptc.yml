@@ -64,6 +64,15 @@ jobs:
       # cl.exe and the ARM64 build tools on PATH, which build the Windows packs.
       - if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+      # The native compiler's build takes up to 14 GB of heap, and the 16 GB Linux runners have little swap.
+      - if: runner.os == 'Linux'
+        run: |
+          file=/mnt/swapfile; mountpoint -q /mnt || file=/var/tmp/swapfile
+          sudo fallocate -l 16G "$file" && sudo chmod 600 "$file" && sudo mkswap "$file" && sudo swapon "$file"
+          free -h
+      # Git's GNU tar reads C:\ in scriptc's paths as a host name.
+      - if: runner.os == 'Windows'
+        run: echo "TAR_OPTIONS=--force-local" >> "$GITHUB_ENV"
       - uses: ./.github/actions/setup
         with: { scriptc: false }
       - run: npm install -g pnpm@11.1.3

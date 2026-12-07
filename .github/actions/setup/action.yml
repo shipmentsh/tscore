@@ -18,8 +18,10 @@ runs:
         path: ~/.bun/install/cache
         key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
         restore-keys: bun-${{ runner.os }}-${{ runner.arch }}-
-    - run: bun install --frozen-lockfile
+    # Native packages, such as vite-plus's, for the CPU Node runs on, which Bun alone would pick by its own.
+    - run: bun install --frozen-lockfile ${NODE_ARCH:+--cpu=$NODE_ARCH}
       shell: bash
+      env: { NODE_ARCH: "${{ inputs.node-architecture }}" }
     # scriptc's own build pins this pnpm.
     - if: inputs.scriptc == 'true'
       run: npm install -g pnpm@11.1.3

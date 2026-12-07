@@ -135,7 +135,8 @@ jobs:
   windows:
     needs: changes
     if: ${{ needs.changes.outputs.windows == 'true' }}
-    runs-on: windows-latest
+    # As the scriptc workflow: scriptc's LLVM links against Visual Studio 2022's DIA SDK, which newer images lack.
+    runs-on: windows-2022
     # The first run downloads the prebuilt scriptc, with the ARM64 pack, or builds it when the patches have none yet;
     # later runs restore it from the cache.
     timeout-minutes: 120
