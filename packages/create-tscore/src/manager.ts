@@ -14,6 +14,19 @@ export const runInstall = (dir: string) =>
     shell: process.platform === "win32",
   }).status === 0;
 
+/** Runs the app's own tscore command in `dir`, quietly, and says whether it worked. */
+export const runTscore = (dir: string, args: string[], env: Record<string, string>) => {
+  const [command, ...before] = runs.split(" ");
+  return (
+    spawnSync(command!, [...before, "tscore", ...args], {
+      cwd: dir,
+      stdio: "ignore",
+      env: { ...process.env, ...env },
+      shell: process.platform === "win32",
+    }).status === 0
+  );
+};
+
 /** The first commands to type: into the folder, unless it's this one, and the install if it was left out. */
 export const firstSteps = (dir: string, installed: boolean) => {
   const near = path.relative(process.cwd(), dir);
@@ -25,7 +38,7 @@ export const firstSteps = (dir: string, installed: boolean) => {
 };
 
 /** How this package manager runs a package's command. */
-export const runs = { npm: "npx", pnpm: "pnpm exec", yarn: "yarn", bun: "bunx" }[manager];
+export const runs = { npm: "npx", pnpm: "pnpm exec", yarn: "yarn", bun: "bunx" }[manager] ?? "npx";
 
 /** The shortest way this package manager runs a script: npm needs `run` but for test, and `bun test` is Bun's own runner. */
 export const script = (name: string) =>

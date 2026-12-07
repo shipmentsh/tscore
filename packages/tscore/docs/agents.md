@@ -6,7 +6,7 @@ The full reference behind the README, for agents that write an app on TScore. Re
 
 - The core is `core/index.ts` and what it imports. Its exports are the API the native apps get.
 - Never edit generated code. Xcode writes the Swift API into `apple/Generated`, Gradle the Kotlin API into the module's build folder, MSBuild the C# API into `obj/`, and `build.rs` the Rust API into `OUT_DIR`. Each regenerates on build.
-- After changing the core, run `npx tscore check` (after `npx tscore setup` once per machine, which gets the compiler). Fix every problem it shows; each has an id and a `.ts` line. `--json` prints them and the API.
+- After changing the core, run `npx tscore check`, which gets the compiler the first time. Fix every problem it shows; each has an id and a `.ts` line. `--json` prints them and the API.
 - Every network request, database and secret needs a grant (see below), or the host refuses it.
 - Numbers are `Double` outside the web unless marked `/** @int */`.
 - Tests are `core/*.test.ts`, run with `npm test` (Vitest).

@@ -7,7 +7,7 @@ import type { Problem } from "../surface/problems.ts";
 import { writeAcknowledgements } from "./acknowledgements.ts";
 import { explain } from "./explain.ts";
 import type { Project } from "./project.ts";
-import { runtimePack, scriptc, scriptcTargets } from "./scriptc.ts";
+import { ensureScriptc, runtimePack, scriptc, scriptcTargets } from "./scriptc.ts";
 import { hostTarget, type Target } from "./targets.ts";
 
 /** What scriptc's --print=diagnostics writes. */
@@ -33,6 +33,7 @@ export async function compile(
   signal?: AbortSignal,
 ): Promise<{ archive: string; warnings: Problem[] }> {
   const crossTarget = scriptcTargets[target];
+  await ensureScriptc(target);
   canCompile(target, crossTarget);
   clearStopped(dirname(out));
   const { output, stdout } = await scriptc(

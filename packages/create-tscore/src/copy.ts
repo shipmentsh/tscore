@@ -26,6 +26,9 @@ export const copy = {
   platforms,
   made: (folder: string, picked: string) => `Made ${folder} for ${picked}`,
   installing: `Installing with ${manager}`,
+  compiler: "Getting tscore's compiler",
+  noCompiler:
+    "tscore's compiler didn't download, or has no prebuilt build for this system: run tscore setup, below.",
   next: {
     title: "Next",
     keys: { ios: "i (iOS)", mac: "m (Mac)", android: "a (Android)" },
@@ -38,7 +41,10 @@ export const copy = {
     linux: "cargo run --manifest-path linux/Cargo.toml  (on Linux)",
     web: line(`cd web && ${script("dev")}`, "the web app, in your browser"),
     test: line(script("test"), "the core's tests, in Vitest"),
-    setup: line(`${runs} tscore setup`, "once, before a device or release build"),
+    setup: line(
+      `${runs} tscore setup`,
+      "once, before a device or release build: builds the compiler",
+    ),
   },
   outro: "The core is in core/index.ts.",
   cancelled: "Nothing was made.",

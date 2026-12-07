@@ -7,7 +7,7 @@ import { log } from "@clack/prompts";
 import tscore from "../../tscore/package.json" with { type: "json" };
 import type { App } from "./ask.ts";
 import { copy } from "./copy.ts";
-import { firstSteps, runInstall } from "./manager.ts";
+import { firstSteps, runInstall, runTscore } from "./manager.ts";
 import { devKeys } from "./platforms.ts";
 import { stop } from "./ui.ts";
 
@@ -17,9 +17,14 @@ const scriptc = path.join(
   `.tscore/scriptc-${tscore.dependencies["@scriptc/threads"]}/built`,
 );
 
-export const install = (dir: string, folder: string) => {
+export const install = ({ dir, given, picks }: App) => {
   log.step(copy.installing);
-  if (!runInstall(dir)) stop(copy.errors.install(folder));
+  if (!runInstall(dir)) stop(copy.errors.install(given));
+  // A web app needs no compiler. Elsewhere the first build would get it, but now it's ready for that build. Where
+  // there's no prebuilt one for this system, the next steps say to run tscore setup, which builds it.
+  if (picks.every((pick) => pick === "web")) return;
+  log.step(copy.compiler);
+  if (!runTscore(dir, ["setup"], { TSCORE_SCRIPTC_PREBUILT_ONLY: "1" })) log.warn(copy.noCompiler);
 };
 
 /** What to type next, for the platforms picked. */

@@ -1,7 +1,7 @@
 import { apiParts } from "../build/api-digest.ts";
 import { check } from "../build/check.ts";
 import { checkCompiles } from "../build/core.ts";
-import { hasScriptc } from "../build/scriptc.ts";
+import { ensureScriptc } from "../build/scriptc.ts";
 import { describe, type Problem } from "../surface/problems.ts";
 import type { Surface } from "../surface/types.ts";
 import type { Round } from "./saves.ts";
@@ -37,9 +37,14 @@ export function nodeRound(cores: Cores): Round {
       ports: localPorts(surface.grants.map((grant) => grant.text)),
     });
     await runTests(project, surface);
-    if (!hasScriptc()) {
+    if (
+      !(await ensureScriptc().then(
+        () => true,
+        () => false,
+      ))
+    ) {
       if (!told)
-        console.log("Not checked as native code: tscore setup builds the compiler that does it.");
+        console.log("Not checked as native code: tscore setup gets the compiler that does it.");
       told = true;
       return;
     }

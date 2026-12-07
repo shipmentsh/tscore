@@ -6,7 +6,8 @@
 # on ARM64 Windows. With ANDROID_NDK_ROOT set, as tscore setup does when there's an NDK, it also builds the Android
 # runtime pack, and with TSCORE_WINDOWS_ARM64 set, as tscore setup does when Visual Studio has its ARM64 build tools, the
 # ARM64 Windows one. Linux, Windows and Android builds use Zig 0.16.0 in <folder>/zig, which a prebuilt build brings,
-# or which it fetches.
+# or which it fetches. With TSCORE_SCRIPTC_PREBUILT_ONLY set, as tscore's builds do when scriptc is missing or older than
+# the patches, it stops where it would build from source.
 set -eu
 : "${1:?usage: setup.sh <folder>}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -27,6 +28,21 @@ RUNTIME="$VERSION $(for patch in "$PATCHES"/*.patch; do
 done | sha256)"
 mkdir -p "$1"
 cd "$1"
+# One setup at a time in a folder: builds that start together wait for the first, then find scriptc there. A lock
+# whose setup is gone, or that never got its pid, is taken over.
+LOCK="$(pwd)/setup.lock"
+until mkdir "$LOCK" 2>/dev/null; do
+  if [ -f "$LOCK/pid" ]; then
+    kill -0 "$(cat "$LOCK/pid")" 2>/dev/null || rm -rf "$LOCK"
+  elif [ -n "$(find "$LOCK" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
+    rm -rf "$LOCK"
+  fi
+  [ -n "${WAITING:-}" ] || { echo "Waiting for the tscore setup running in $(pwd)"; WAITING=1; }
+  sleep 1
+done
+echo $$ > "$LOCK/pid"
+trap 'rm -rf "$LOCK"' EXIT
+trap 'exit 130' INT TERM
 ARCH="$(uname -m | sed -e s/aarch64/arm64/ -e s/x86_64/x64/)"
 case "$(uname -s)" in
   # scriptc's Windows build is x64 only, so it follows Node, which runs emulated on ARM64 Windows.
@@ -118,7 +134,11 @@ if [ -n "$SUM" ] && [ -z "${TSCORE_SCRIPTC_SOURCE:-}" ]; then
     exit 0
   fi
   rm -rf native built
-  echo "$ASSET was packed without the packs this setup asks for ($EXTRAS), so scriptc builds from source" >&2
+  echo "$ASSET was packed without the packs this setup asks for ($EXTRAS)" >&2
+fi
+if [ -n "${TSCORE_SCRIPTC_PREBUILT_ONLY:-}" ]; then
+  echo "There's no prebuilt $ASSET: run tscore setup, which builds scriptc from source in 35 to 40 minutes" >&2
+  exit 1
 fi
 for tool in git node pnpm; do
   command -v "$tool" >/dev/null || { echo "scriptc's build needs $tool on PATH" >&2; exit 1; }

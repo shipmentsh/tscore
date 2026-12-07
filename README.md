@@ -200,7 +200,7 @@ Most TypeScript does, including npm packages such as zod, date-fns and TanStack 
 
 | Command                     | What it does                                                  |
 | --------------------------- | ------------------------------------------------------------- |
-| `tscore setup`              | Gets scriptc once per machine, for `tscore check` and builds. |
+| `tscore setup`              | Gets scriptc ahead of time. `tscore check` and builds get it themselves when it's missing or older than tscore's patches. |
 | `tscore check`              | Shows what won't compile.                                     |
 | `tscore build --target <t>` | Compiles the core for a platform.                             |
 | `tscore dev`                | Runs the core for the debug apps.                             |

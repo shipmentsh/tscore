@@ -17,7 +17,7 @@ async function create() {
   const app = await ask(positionals[0], values);
   makeApp(app);
   log.success(copy.made(app.given, labels(app.picks)));
-  if (values.install) install(app.dir, app.given);
+  if (values.install) install(app);
   note(nextSteps(app, values.install), copy.next.title);
   outro(copy.outro);
 }
