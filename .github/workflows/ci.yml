@@ -1,13 +1,12 @@
 name: CI
 
-# By hand until the repo is public; then uncomment push and pull_request.
 on:
   workflow_dispatch:
-  # push:
-  #   branches: [main]
-  #   paths-ignore: ["**.md"]
-  # pull_request:
-  #   paths-ignore: ["**.md"]
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  pull_request:
+    paths-ignore: ["**.md"]
 
 permissions:
   contents: read
