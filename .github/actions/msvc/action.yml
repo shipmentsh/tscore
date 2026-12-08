@@ -1,0 +1,34 @@
+name: MSVC
+description: Visual Studio's compiler and tools on PATH for the steps after, from its own vcvarsall.bat.
+inputs:
+  arch:
+    description: The target, as vcvarsall.bat takes it.
+    default: x64
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      env: { ARCH: "${{ inputs.arch }}" }
+      run: |
+        $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        $vcvars = Join-Path $vs "VC\Auxiliary\Build\vcvarsall.bat"
+        $before = @{}
+        Get-ChildItem env: | ForEach-Object { $before[$_.Name] = $_.Value }
+        # A batch file, since cmd /c mangles a quoted path with spaces followed by more quotes.
+        $bat = Join-Path $env:RUNNER_TEMP "msvc.cmd"
+        Set-Content $bat "@call `"$vcvars`" %ARCH% >nul || exit /b 1`r`n@set"
+        $vars = cmd /c $bat
+        if ($LASTEXITCODE) { throw "vcvarsall.bat $env:ARCH failed" }
+        # New PATH entries go through GITHUB_PATH, so later steps keep adding to it. Each line goes in front of the one
+        # before, so they're written last first to keep vcvarsall's order.
+        $vars | ForEach-Object {
+          $name, $value = $_ -split "=", 2
+          if ($name -eq "Path") {
+            $old = $before[$name] -split ";"
+            $new = @($value -split ";" | Where-Object { $_ -and $_ -notin $old })
+            [array]::Reverse($new)
+            $new | Add-Content $env:GITHUB_PATH
+          } elseif ($value -and $before[$name] -ne $value) {
+            "$name=$value" >> $env:GITHUB_ENV
+          }
+        }

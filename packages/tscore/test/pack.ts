@@ -24,8 +24,6 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { withPackedExports } from "../pack-exports.ts";
-
 const packages = resolve(import.meta.dirname, "../..");
 const repoRoot = resolve(packages, "..");
 const temp = mkdtempSync(join(tmpdir(), "tscore-pack-"));
@@ -45,19 +43,19 @@ function linkDep(name: string, targetRoot: string): void {
 
 function stagePackedTscore(targetRoot: string, installName: string): void {
   const tscore = join(packages, "tscore");
-  const manifestText = readFileSync(join(tscore, "package.json"), "utf8");
-  const { files } = JSON.parse(manifestText) as { files: string[] };
+  const { files } = JSON.parse(readFileSync(join(tscore, "package.json"), "utf8")) as {
+    files: string[];
+  };
   const into = join(targetRoot, "node_modules", installName);
   mkdirSync(into, { recursive: true });
-  writeFileSync(join(into, "package.json"), withPackedExports(manifestText));
-  for (const file of files.filter((each) => existsSync(join(tscore, each))))
+  for (const file of ["package.json", ...files].filter((each) => existsSync(join(tscore, each))))
     cpSync(join(tscore, file), join(into, file), { recursive: true });
 }
 
 function canReadScriptc(): boolean {
   if (process.env.TSCORE_SCRIPTC) return true;
   try {
-    accessSync(join(homedir(), ".tscore", "scriptc-0.5.1", "built"), constants.R_OK);
+    accessSync(join(homedir(), ".tscore", "scriptc-0.5.2", "built"), constants.R_OK);
     return true;
   } catch {
     return false;

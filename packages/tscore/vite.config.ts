@@ -5,13 +5,6 @@ import { dirname, join } from "node:path";
 
 import { defineConfig } from "vite-plus";
 
-import manifest from "./package.json" with { type: "json" };
-
-// Every runtime file package.json exports, which pack-exports.ts points at in dist/runtime/ when packing.
-const runtime = Object.values(manifest.exports)
-  .flatMap((value) => (typeof value === "string" ? [value] : Object.values(value)))
-  .filter((path) => path.startsWith("./src/"));
-
 const sqliteWasm = join(
   dirname(createRequire(import.meta.url).resolve("@sqlite.org/sqlite-wasm/package.json")),
   "dist",
@@ -34,6 +27,8 @@ export default defineConfig({
     ignorePatterns: ignore,
     rules: { "vite-plus/prefer-vite-plus-imports": "error" },
   },
+  // Tests compile cores from source, as scriptc does, so a core's "tscore" is the same runtime the tests import.
+  ssr: { resolve: { conditions: ["scriptc", "module", "node", "development|production"] } },
   test: { include: ["test/*.test.ts"] },
   pack: [
     {
@@ -55,7 +50,15 @@ export default defineConfig({
       clean: false,
     },
     {
-      entry: runtime,
+      entry: [
+        "src/index.ts",
+        "src/index.web.ts",
+        "src/react.ts",
+        "src/web.ts",
+        "src/native.ts",
+        "src/testing.ts",
+        "src/node.ts",
+      ],
       outDir: "dist/runtime",
       format: "esm",
       platform: "node",

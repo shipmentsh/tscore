@@ -1,5 +1,5 @@
 #!/bin/sh
-# Puts the pinned, patched scriptc into the folder given (tscore setup passes ~/.tscore/scriptc-0.5.1), and does
+# Puts the pinned, patched scriptc into the folder given (tscore setup passes ~/.tscore/scriptc-0.5.2), and does
 # nothing when it's already there. Where tscore's releases have it prebuilt for this system, tag and patches, with its
 # sha256 in prebuilt.txt, it downloads that; otherwise, or with TSCORE_SCRIPTC_SOURCE set, it builds it, which needs git,
 # node, pnpm 11 and curl, with Xcode on a Mac, clang on Linux, or Git Bash and x64 Node on Windows, which runs emulated
@@ -13,7 +13,7 @@ set -eu
 export LC_ALL=C
 : "${1:?usage: setup.sh <folder>}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
-VERSION=v0.5.1
+VERSION=v0.5.2
 PATCHES="$HERE/patches"
 
 sha256() { if command -v shasum >/dev/null; then shasum -a 256; else sha256sum; fi | cut -d' ' -f1; }
@@ -183,10 +183,10 @@ pnpm install --frozen-lockfile
 pnpm build
 # scriptc publishes its LLVM helper prebuilt; a source build makes one only from a local LLVM.
 case "$OS-$ARCH" in
-  Darwin-arm64) HELPER=darwin-arm64 SUM=a164203f20f1a2763e408c39ce44f3d56d085e19d2c576083db224a4a76a4ffa ;;
-  Linux-arm64) HELPER=linux-arm64-gnu SUM=11353c74fba387fd53cdd6152f0f0fb568a0ded73b62932dd38ea3a888efdd25 ;;
-  Linux-x64) HELPER=linux-x64-gnu SUM=7ffc361d9758014912d227ba9851f4b3ed071292d31a9a2a4610ecbe41dcd27e ;;
-  Windows-x64) HELPER=win32-x64-msvc SUM=6c2ae0969c33438a52dbba147e84b2b17ff45d1d618d10e155c5df4c09e4c5e6 ;;
+  Darwin-arm64) HELPER=darwin-arm64 SUM=06e8597c7f85c98120dd0111d4bd7abf89b2bae5f867d02881099c7e75810086 ;;
+  Linux-arm64) HELPER=linux-arm64-gnu SUM=135ca04e1d3c1f1303e0c3e6d8279dcec32e74e831ca42c8cc9391cefc25894e ;;
+  Linux-x64) HELPER=linux-x64-gnu SUM=e10315830531d2ac0de5a2585fc6165c454f49eed73ced1dd914fbfb8a3b66af ;;
+  Windows-x64) HELPER=win32-x64-msvc SUM=dd856919c3a8af4a5d8ba669c5e3981586d155c91138ebb18378f707e5a04c0f ;;
   *) echo "no scriptc LLVM helper for $(uname -sm)" >&2; exit 1 ;;
 esac
 # The published helper refuses ARM64 Windows, which patch 08 adds to its allowlist, so for it the helper is built from

@@ -20,7 +20,7 @@ Node 24 or later, and bun to install:
 
 ```sh
 bun install                               # also builds the CLI into packages/tscore/dist
-node packages/tscore/cli/index.ts setup   # puts scriptc 0.5.1 with the patches into ~/.tscore, once
+node packages/tscore/cli/index.ts setup   # puts scriptc 0.5.2 with the patches into ~/.tscore, once
 ```
 
 `TSCORE_SCRIPTC` pointing at a scriptc build's `packages/cli/dist/main.js` overrides the install, for working on the patches.
@@ -45,7 +45,7 @@ With `--dev`, each runs the same checks with the core in `tscore dev`, then save
 node packages/tscore/test/swap.ts mac       # or ios, or android, on a running emulator
 ```
 
-A change to a host, the protocol or the generators runs the check for each platform it touches. A change to `src/` or `cli/` runs all of them. Apps and the native build phases run the CLI from `dist/`, so a change to `cli/` needs `bun run --filter @shipmentsh/tscore build` (or `bun install`) before an app sees it.
+A change to a host, the protocol or the generators runs the check for each platform it touches. A change to `src/` or `cli/` runs all of them. Apps and the native build phases run the CLI from `dist/`, and web apps the runtime, so a change to `cli/`, or to `src/` for the web, needs `bun run --filter @shipmentsh/tscore build` (or `bun install`) before an app sees it. Cores compile `src/` directly.
 
 ## Rules
 

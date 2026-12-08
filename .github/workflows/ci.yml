@@ -152,7 +152,7 @@ jobs:
           key: nuget-${{ hashFiles('packages/tscore/hosts/csharp/**/*.csproj', 'packages/tscore/test/kitchen/csharp/**/*.csproj') }}
           restore-keys: nuget-
       # cl.exe on PATH, which links the core's DLL.
-      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+      - uses: ./.github/actions/msvc
       - uses: ./.github/actions/setup
       - run: node packages/tscore/test/native.ts csharp
       - run: node packages/tscore/test/native.ts csharp --dev
@@ -174,7 +174,7 @@ jobs:
           path: ~/.nuget/packages
           key: nuget-arm64-${{ hashFiles('packages/tscore/hosts/csharp/**/*.csproj', 'packages/tscore/test/kitchen/csharp/**/*.csproj') }}
           restore-keys: nuget-arm64-
-      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+      - uses: ./.github/actions/msvc
         with: { arch: arm64 }
       - uses: ./.github/actions/setup
         with: { node-architecture: x64 }

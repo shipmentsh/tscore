@@ -1,0 +1,2 @@
+# scriptc patches hash byte for byte into the prebuilt names, so Windows checkouts keep their LF endings.
+*.patch -text

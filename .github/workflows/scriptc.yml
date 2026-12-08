@@ -63,7 +63,7 @@ jobs:
       - uses: actions/checkout@v7
       # cl.exe and the ARM64 build tools on PATH, which build the Windows packs.
       - if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        uses: ./.github/actions/msvc
       # The native compiler's build takes up to 14 GB of heap, and the 16 GB Linux runners have little swap.
       - if: runner.os == 'Linux'
         run: |
@@ -79,7 +79,7 @@ jobs:
         env:
           TSCORE_SCRIPTC_SOURCE: "1"
           TAR_OPTIONS: ${{ runner.os == 'Windows' && '--force-local --no-unquote' || '' }}
-      - run: sh packages/tscore/scriptc/pack.sh ~/.tscore/scriptc-0.5.1 prebuilt ${{ matrix.extras }}
+      - run: sh packages/tscore/scriptc/pack.sh ~/.tscore/scriptc-0.5.2 prebuilt ${{ matrix.extras }}
       - uses: actions/upload-artifact@v7
         with:
           name: scriptc-${{ matrix.runner }}

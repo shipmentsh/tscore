@@ -27,7 +27,7 @@
         "tscore": "dist/index.mjs",
       },
       "dependencies": {
-        "@scriptc/threads": "0.5.1",
+        "@scriptc/threads": "0.5.2",
         "tsc-ts": "0.1.5",
       },
       "devDependencies": {
@@ -263,7 +263,7 @@
 
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.1.1", "", {}, "sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA=="],
 
-    "@scriptc/threads": ["@scriptc/threads@0.5.1", "", {}, "sha512-+xfnq6LwB6PLaq3P5hPlBmfefxkliVMBWBWhXKClLPYEzIeQs1HLZD4ye4p3pc4ikFzlQRUc+cHW5WI4piAKmQ=="],
+    "@scriptc/threads": ["@scriptc/threads@0.5.2", "", {}, "sha512-MiyqfHmHljf5uELKnEJHawEgFC6NukBv1I1TMHlSH/WgcQl+KGswoyXFHBl/9ry9Hc7Ojkck6/grZ4UPDObLlw=="],
 
     "@shipmentsh/tscore": ["@shipmentsh/tscore@workspace:packages/tscore"],
 

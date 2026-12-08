@@ -10,7 +10,7 @@ import { run, which } from "../tools.ts";
 import { windowsArch, type Target } from "./targets.ts";
 
 /** Where tscore setup builds the pinned, patched scriptc. */
-export const installedScriptc = join(homedir(), ".tscore", "scriptc-0.5.1");
+export const installedScriptc = join(homedir(), ".tscore", "scriptc-0.5.2");
 
 /** scriptc's cross-compiling targets; the rest build for the system scriptc runs on. */
 export const scriptcTargets: Partial<Record<Target, string>> = {

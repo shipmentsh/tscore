@@ -56,17 +56,29 @@
   "exports": {
     ".": {
       "scriptc": "./src/index.ts",
-      "default": "./src/index.web.ts"
+      "default": "./dist/runtime/index.web.mjs"
     },
-    "./react": "./src/react.ts",
-    "./web": "./src/web.ts",
-    "./native": "./src/native.ts",
-    "./testing": "./src/testing.ts",
-    "./node": "./src/node.ts",
-    "./vite": {
-      "types": "./cli/vite.ts",
-      "default": "./dist/vite.mjs"
-    }
+    "./react": {
+      "scriptc": "./src/react.ts",
+      "default": "./dist/runtime/react.mjs"
+    },
+    "./web": {
+      "scriptc": "./src/web.ts",
+      "default": "./dist/runtime/web.mjs"
+    },
+    "./native": {
+      "scriptc": "./src/native.ts",
+      "default": "./dist/runtime/native.mjs"
+    },
+    "./testing": {
+      "scriptc": "./src/testing.ts",
+      "default": "./dist/runtime/testing.mjs"
+    },
+    "./node": {
+      "scriptc": "./src/node.ts",
+      "default": "./dist/runtime/node.mjs"
+    },
+    "./vite": "./dist/vite.mjs"
   },
   "publishConfig": {
     "access": "public"
@@ -77,11 +89,11 @@
     "test": "vp test",
     "check": "vp check",
     "format": "vp check --fix",
-    "prepack": "sh scriptc/check-prebuilt.sh && node pack-exports.ts pack",
-    "postpack": "node pack-exports.ts restore"
+    "prepack": "sh scriptc/check-prebuilt.sh && cp ../../README.md README.md",
+    "postpack": "rm -f README.md"
   },
   "dependencies": {
-    "@scriptc/threads": "0.5.1",
+    "@scriptc/threads": "0.5.2",
     "tsc-ts": "0.1.5"
   },
   "devDependencies": {
