@@ -838,3 +838,32 @@ index ee50d1b3a6..e3a9d433a0 100644
      expect(readJson("packages/runtime-wasm32-wasi/package.json").version).toBe(releaseVersion);
      expect(readJson("packages/llvm-darwin-arm64/package.json").version).toBe(releaseVersion);
      expect(readJson("packages/llvm-darwin-x64/package.json").version).toBe(releaseVersion);
+diff --git a/packages/runtime/src/scr_wasm.c b/packages/runtime/src/scr_wasm.c
+index f0eb0f7..76a141f 100644
+--- a/packages/runtime/src/scr_wasm.c
++++ b/packages/runtime/src/scr_wasm.c
+@@ -316,8 +316,9 @@ static void scr_wasm_throw_trap(int code) {
+  * extent of the running stack, as on the runtime's async fibers. Sanitized
+  * builds therefore jump with a pair no runtime intercepts and unpoison the
+  * abandoned frames themselves: the compiler's builtin pair, or on AArch64,
+- * where the compiler has no builtin setjmp lowering, the pair below. */
+-#if defined(SCR_WASM_ASAN) && defined(__aarch64__)
++ * where the compiler has no builtin setjmp lowering, the pair below. Windows
++ * on AArch64 uses that pair too: its nonvolatile registers are the same. */
++#if defined(__aarch64__) && (defined(SCR_WASM_ASAN) || defined(_WIN32))
+ void __asan_unpoison_memory_region(void const volatile *addr, size_t size);
+ /* x19-x28, the frame and link registers, sp and d8-d15: the registers the
+  * AArch64 procedure call standard has a callee preserve. */
+diff --git a/packages/runtime/src/scr_wasm_jump_win.h b/packages/runtime/src/scr_wasm_jump_win.h
+index 7129c54..95abe57 100644
+--- a/packages/runtime/src/scr_wasm_jump_win.h
++++ b/packages/runtime/src/scr_wasm_jump_win.h
+@@ -21,7 +21,7 @@
+ #ifndef SCR_WASM_JUMP_WIN_H
+ #define SCR_WASM_JUMP_WIN_H
+ 
+-#if defined(_WIN32) && !defined(SCR_WASM_ASAN)
++#if defined(_WIN32) && !defined(SCR_WASM_ASAN) && !defined(__aarch64__)
+ #define SCR_WASM_JMP_RET 0
+ #define SCR_WASM_JMP_RSP 8
+ #define SCR_WASM_JMP_RBP 16
