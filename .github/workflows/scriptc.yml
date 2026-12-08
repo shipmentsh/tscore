@@ -51,7 +51,7 @@ jobs:
         include:
           # The packs each system's users can ask for: Android's wherever there's an NDK (none is made for ARM64
           # Linux), and ARM64 Windows' on Windows.
-          - { runner: macos-15, extras: android, minutes: 240 }
+          - { runner: macos-15, extras: android, minutes: 300 }
           - { runner: ubuntu-24.04, extras: android, minutes: 150 }
           - { runner: ubuntu-24.04-arm, extras: "", minutes: 150 }
           - { runner: windows-2022, extras: android arm64, minutes: 180 }
@@ -70,9 +70,11 @@ jobs:
           file=/mnt/swapfile; mountpoint -q /mnt || file=/var/tmp/swapfile
           sudo fallocate -l 16G "$file" && sudo chmod 600 "$file" && sudo mkswap "$file" && sudo swapon "$file"
           free -h
-      # Git's GNU tar reads C:\ in scriptc's paths as a host name.
+      # Windows' own tar, ahead of Git's GNU tar, which can't open scriptc's C:\ paths.
       - if: runner.os == 'Windows'
-        run: echo "TAR_OPTIONS=--force-local" >> "$GITHUB_ENV"
+        run: |
+          mkdir -p "$RUNNER_TEMP/tar" && cp /c/Windows/System32/tar.exe "$RUNNER_TEMP/tar/"
+          echo "$RUNNER_TEMP/tar" >> "$GITHUB_PATH"
       - uses: ./.github/actions/setup
         with: { scriptc: false }
       - run: npm install -g pnpm@11.1.3
