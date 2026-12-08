@@ -70,15 +70,18 @@ jobs:
           file=/mnt/swapfile; mountpoint -q /mnt || file=/var/tmp/swapfile
           sudo fallocate -l 16G "$file" && sudo chmod 600 "$file" && sudo mkswap "$file" && sudo swapon "$file"
           free -h
-      # Windows' own tar, ahead of Git's GNU tar, which can't open scriptc's C:\ paths.
-      - if: runner.os == 'Windows'
-        run: |
-          mkdir -p "$RUNNER_TEMP/tar" && cp /c/Windows/System32/tar.exe "$RUNNER_TEMP/tar/"
-          echo "$RUNNER_TEMP/tar" >> "$GITHUB_PATH"
       - uses: ./.github/actions/setup
         with: { scriptc: false }
       - run: npm install -g pnpm@11.1.3
-      - run: node packages/tscore/cli/index.ts setup
+      # On Windows, Windows' own tar ahead of Git's GNU tar, which can't open scriptc's C:\ paths. Git's bash puts its
+      # own tools first on PATH, so it goes on here rather than through GITHUB_PATH.
+      - run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            mkdir -p "$RUNNER_TEMP/tar" && cp /c/Windows/System32/tar.exe "$RUNNER_TEMP/tar/"
+            PATH="$(cygpath "$RUNNER_TEMP/tar"):$PATH"
+            tar --version | head -1
+          fi
+          node packages/tscore/cli/index.ts setup
         env: { TSCORE_SCRIPTC_SOURCE: "1" }
       - run: sh packages/tscore/scriptc/pack.sh ~/.tscore/scriptc-0.5.1 prebuilt ${{ matrix.extras }}
       - uses: actions/upload-artifact@v7
