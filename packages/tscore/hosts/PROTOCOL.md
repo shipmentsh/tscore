@@ -83,7 +83,7 @@ Paths for `sqlite.open` and `file.*` start with `app:/`, the app's own storage: 
 | `crypto.verify {name, hash?, saltLength?, key, data, signature}`       | `true` or `false`. A signature that doesn't parse is `false`, not a failure.                         |
 | `crypto.derive {name, key, public}`                                    | `ECDH` or `X25519`: the whole shared secret of the private `key` and the other side's `public` key.  |
 
-A host that can't do an algorithm, such as Ed25519 before Android 13, fails with code `unsupported`, which the core throws as a `NotSupportedError`. Any other failure is code `failed`, thrown as an `OperationError`.
+A host that can't do an algorithm, such as Ed25519 on Android 14, fails with code `unsupported`, which the core throws as a `NotSupportedError`. Any other failure is code `failed`, thrown as an `OperationError`.
 
 ## Inputs
 

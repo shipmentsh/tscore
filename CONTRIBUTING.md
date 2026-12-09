@@ -35,7 +35,7 @@ node packages/tscore/test/native.ts csharp  # under the C# host
 node packages/tscore/test/native.ts linux   # under the Rust host
 ```
 
-`apple` needs a Mac with Xcode. `csharp` runs on Windows against the core's DLL, from a Developer Command Prompt for Visual Studio, or on a Mac against the core built as a dylib. `android` runs wherever the Android SDK does. `linux` runs on Linux, or elsewhere in a Debian container ([`test/linux.Dockerfile`](packages/tscore/test/linux.Dockerfile)): Apple's [container](https://github.com/apple/container) on a Mac that has it, otherwise Docker or Podman. CI runs the ones a change can affect, and all of them when started by hand.
+`apple` needs a Mac with Xcode. `csharp` runs on Windows against the core's DLL, or on a Mac against the core built as a dylib. `android` runs wherever the Android SDK does. `linux` runs on Linux, or elsewhere in a Debian container ([`test/linux.Dockerfile`](packages/tscore/test/linux.Dockerfile)): Apple's [container](https://github.com/apple/container) on a Mac that has it, otherwise Docker or Podman. CI runs the ones a change can affect, and all of them when started by hand.
 
 With `--dev`, each runs the same checks with the core in `tscore dev`, then saves it and checks the reload. On a Mac it does that once more as an iPhone on a cable would, through a usbmuxd of its own ([`test/cable.ts`](packages/tscore/test/cable.ts)).
 

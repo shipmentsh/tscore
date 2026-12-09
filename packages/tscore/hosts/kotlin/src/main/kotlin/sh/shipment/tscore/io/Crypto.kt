@@ -39,7 +39,7 @@ import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-/** crypto.subtle's requests, answered with java.security and javax.crypto, off the core's thread. Ed25519 and X25519 need Android 13. */
+/** crypto.subtle's requests, answered with java.security and javax.crypto, off the core's thread. X25519 needs Android 13, and Ed25519 a later one: Android 14 has none. */
 internal fun IO.crypto(id: Int, message: Outgoing) {
   engine.scope.launch(Dispatchers.Default) {
     try {

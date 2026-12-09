@@ -10,8 +10,13 @@ export type Target = (typeof allTargets)[number];
 export const hostTarget: Target =
   process.platform === "win32" ? "windows" : process.platform === "linux" ? "linux" : "macos";
 
-/** The architecture a Windows core is built for: the one the Developer Command Prompt's cl targets, which links it. */
-export const windowsArch = process.env.VSCMD_ARG_TGT_ARCH?.toLowerCase() === "arm64" ? "arm64" : "x64";
+/** The architecture a Windows core is built for: TSCORE_WINDOWS_ARCH, which the C# build sets from the app's, else a
+ * Developer Command Prompt's, else Node's on Windows. x64 Node, emulated on ARM64 Windows, needs it set. */
+const windowsArchAsked =
+  process.env.TSCORE_WINDOWS_ARCH ||
+  process.env.VSCMD_ARG_TGT_ARCH ||
+  (process.platform === "win32" ? process.arch : "x64");
+export const windowsArch = windowsArchAsked.toLowerCase() === "arm64" ? "arm64" : "x64";
 
 /** The SDK and triple a debug app's core is built for. */
 export const appleTargets = {

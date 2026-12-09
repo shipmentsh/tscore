@@ -93,7 +93,7 @@ export function setUpScriptc({ prebuiltOnly = false } = {}): Promise<void> {
   }).catch((error: Error) => fail(error.message, "setup"));
 }
 
-/** Whether Visual Studio has its ARM64 build tools, which link ARM64 Windows cores. */
+/** Whether Visual Studio has its ARM64 build tools, which a source build of the ARM64 Windows runtime pack needs. */
 function windowsArm64(): boolean {
   if (process.platform !== "win32") return false;
   const vswhere = join(
