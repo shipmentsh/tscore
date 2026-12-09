@@ -73,10 +73,10 @@ try {
   for (const name of ["tscore", "@shipmentsh/tscore"]) {
     stagePackedTscore(temp, name);
 
-    // 5. The browser worker stands alone.
+    // 5. The browser worker stands alone: no import at the top level, where bundled modules put theirs.
     const browser = join(temp, "node_modules", name, "dist", "runtime", "browser");
     const worker = readFileSync(join(browser, "worker.mjs"), "utf8");
-    if (/^\s*(import|export)\b[^\n]*\bfrom\s*["']/m.test(worker))
+    if (/^(import|export)\b[^\n]*\bfrom\s*["']/m.test(worker))
       throw new Error("the browser worker imports a package");
     for (const [, file] of worker.matchAll(/new URL\("([^"]+)", import\.meta\.url\)/g))
       if (!existsSync(join(browser, file!)))

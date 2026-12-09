@@ -75,9 +75,7 @@ export default defineConfig({
         },
       ],
     },
-    // The browser worker with sqlite-wasm in it, beside the files sqlite-wasm loads by URL. Bundlers follow every
-    // `new URL(...)`, and sqlite-wasm's own sqlite3-worker1.mjs builds one Turbopack can't follow, so tscore, which
-    // never starts that worker, ships an empty one in its place.
+    // The browser worker with sqlite-wasm in it, beside the files sqlite-wasm loads by URL.
     {
       entry: ["src/browser/worker.ts"],
       outDir: "dist/runtime/browser",
@@ -88,18 +86,6 @@ export default defineConfig({
       dts: false,
       clean: false,
       copy: ["sqlite3.wasm", "sqlite3-opfs-async-proxy.js"].map((file) => join(sqliteWasm, file)),
-      plugins: [
-        {
-          name: "tscore-sqlite-worker1",
-          generateBundle() {
-            this.emitFile({
-              type: "asset",
-              fileName: "sqlite3-worker1.mjs",
-              source: "// sqlite-wasm's worker API, which tscore never starts.\n",
-            });
-          },
-        },
-      ],
     },
   ],
 });

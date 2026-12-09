@@ -35,6 +35,14 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          # Without a prebuilt scriptc for these patches, each job would build it for up to an hour. The scriptc
+          # workflow builds them, and its prebuilt PR runs these checks.
+          export LC_ALL=C
+          s=packages/tscore/scriptc
+          if ! grep -q -- "-$(cat $s/patches/*.patch | sha256sum | cut -c1-12)-" $s/prebuilt.txt; then
+            echo "No prebuilt scriptc for these patches yet, so the native checks run on the scriptc workflow's PR." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             files=all
           else

@@ -148,7 +148,7 @@ export const runtimePack = (target: Target) =>
  * fast, or scriptc under node where that didn't build. */
 function scriptcCommand(): string[] {
   if (process.env.TSCORE_SCRIPTC) return [process.execPath, process.env.TSCORE_SCRIPTC];
-  const native = join(installedScriptc, "native", "bin", "scriptc");
+  const native = join(installedScriptc, "native", "bin", process.platform === "win32" ? "scriptc.exe" : "scriptc");
   if (existsSync(native)) return [native];
   const cli = join(installedScriptc, "src", "packages", "cli", "dist", "main.js");
   if (existsSync(cli)) return [process.execPath, cli];

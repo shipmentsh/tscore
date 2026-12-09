@@ -1,0 +1,18 @@
+npmPackageNameOf split a path on "/" only, unlike the other package-path helpers, so on Windows, where resolve() gives
+backslashes, no file was inside an npm package. Relative imports inside an --npm-static package then resolved to the
+sibling .d.ts, and its classes weren't compiled: `new QueryClient()` from @tanstack/query-core failed with "constructing
+values other than classes declared in the program is not supported yet". Meant to go upstream.
+
+diff --git a/packages/compiler/src/frontend/workspace-registry.ts b/packages/compiler/src/frontend/workspace-registry.ts
+index 958882f1..c49bbec4 100644
+--- a/packages/compiler/src/frontend/workspace-registry.ts
++++ b/packages/compiler/src/frontend/workspace-registry.ts
+@@ -110,7 +110,7 @@ export function packageNameOfSpecifier(specifier: string): string {
+  * node_modules segment answer their registered workspace package (the
+  * realpath'd home of a symlinked workspace install), else null. */
+ export function npmPackageNameOf(file: string): string | null {
+-  const parts = file.split("/");
++  const parts = file.split("\\").join("/").split("/");
+   const i = parts.lastIndexOf("node_modules");
+   if (i < 0 || i + 1 >= parts.length) return workspacePackageOfPath(file);
+   const first = parts[i + 1]!;
