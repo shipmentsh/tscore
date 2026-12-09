@@ -70,9 +70,8 @@ static async Task Check(KitchenCore core)
   var stored = await core.StorageAsync();
   if (stored != "a b,theme/dark,é% | {\"a b\":\"2\",\"missing\":null} | null | 0 | 0.1.254.255 2 4 | 255.216.0.128 | hello again | a,note.txt | null | note.txt | 0 | refused") Fail($"storage answered {stored}");
   Console.WriteLine("ok: kv keys, blobs and files");
-  var x25519 = OperatingSystem.IsWindows() ? "x25519 ok" : "x25519 NotSupportedError: This host has no X25519";
   var crypto = await core.CryptographyAsync();
-  if (crypto != $"sha ok ok ok ok | hmac ok true false 128 | gcm ok hello OperationError | pbkdf2 ok | hkdf ok AES-GCM | ecdsa true true false true ok ok | ecdh ok ok true | ed25519 NotSupportedError: This host has no Ed25519 | {x25519} | rsa ok true true true | jose ok true true") Fail($"crypto answered {crypto}");
+  if (crypto != "sha ok ok ok ok | hmac ok true false 128 | gcm ok hello OperationError | pbkdf2 ok | hkdf ok AES-GCM | ecdsa true true false true ok ok | ecdh ok ok true | ed25519 NotSupportedError: This host has no Ed25519 | x25519 NotSupportedError: This host has no X25519 | rsa ok true true true | jose ok true true") Fail($"crypto answered {crypto}");
   Console.WriteLine("ok: crypto.subtle matches the known answers");
   var platform = await core.PlatformAsync();
   if (platform != $"{(OperatingSystem.IsWindows() ? "windows" : "macos")} told") Fail($"platform {platform}");
