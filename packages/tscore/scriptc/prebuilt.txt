@@ -1,2 +1,6 @@
 # The prebuilt scriptc setup.sh downloads, with its sha256: one line per system, which the scriptc workflow prints when
 # it puts a build on a release. A system without its line here builds from source.
+scriptc-0.5.2-ade2c82dcef6-darwin-arm64.tar.xz eaf427a3b47d362ccf1d08fc93e6b6937bd40e21ca0af3371e6a64eef5de0f5f
+scriptc-0.5.2-ade2c82dcef6-linux-arm64.tar.xz 2e4f714f8a2ad9a5bd76c02840cdb350f384bf7e134c65e5c4a60874b73a44ed
+scriptc-0.5.2-ade2c82dcef6-linux-x64.tar.xz 9ebea61e5916b3e9751aab31dcddc8396e4d2d677993e8696b11b5842a177ae7
+scriptc-0.5.2-ade2c82dcef6-windows-x64.tar.xz 9278d880835054cd8a239dcdc3649cd49a9a6eba829e7756f447b5d94185df50
