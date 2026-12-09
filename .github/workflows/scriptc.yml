@@ -1,10 +1,10 @@
 name: scriptc
 
-# Builds the prebuilt scriptc tscore setup downloads, for each system, puts them on a release named after the tag and
-# patches, and opens a pull request adding their lines to packages/tscore/scriptc/prebuilt.txt, which setup trusts and
-# tscore's publish checks for. It runs when what scriptc is built from changes, and does nothing for a release that's
-# there already. The runners are scriptc's own release runners, all free: the Mac has 7 GB and swaps through the native
-# compiler's build, about 90 minutes, as scriptc's does.
+# Builds the prebuilt scriptc tscore setup downloads, for each system, uploads them to the one scriptc release, named
+# after the tag and patches, and opens a pull request adding their lines to packages/tscore/scriptc/prebuilt.txt, which
+# setup trusts and tscore's publish checks for. It runs when what scriptc is built from changes, and does nothing when
+# the release has every system's build already. The runners are scriptc's own release runners, all free: the Mac has
+# 7 GB and swaps through the native compiler's build, about 90 minutes, as scriptc's does.
 on:
   workflow_dispatch:
   push:
@@ -29,18 +29,32 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      tag: ${{ steps.tag.outputs.tag }}
-      released: ${{ steps.tag.outputs.released }}
+      build: ${{ steps.build.outputs.build }}
+      released: ${{ steps.build.outputs.released }}
     steps:
       - uses: actions/checkout@v7
-      - id: tag
+      - id: build
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          tag="$(sh packages/tscore/scriptc/check-prebuilt.sh --tag)"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          if gh release view "$tag" >/dev/null 2>&1; then echo released=true; else echo released=false; fi >> "$GITHUB_OUTPUT"
+          build="$(sh packages/tscore/scriptc/check-prebuilt.sh --build)"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          files=
+          if id="$(gh api "repos/$GH_REPO/releases/tags/scriptc" --jq .id 2>/dev/null)"; then
+            files="$(gh api --paginate "repos/$GH_REPO/releases/$id/assets?per_page=100" --jq '.[].name')"
+          fi
+          found=0
+          for system in darwin-arm64 linux-x64 linux-arm64 windows-x64; do
+            if printf '%s\n' "$files" | grep -qFx "$build-$system.tar.xz"; then found=$((found + 1)); fi
+          done
+          # A build is uploaded whole; part of one means an upload failed, which a rebuild can't finish, as files
+          # there are never replaced.
+          if [ "$found" -ne 0 ] && [ "$found" -ne 4 ]; then
+            echo "The scriptc release has $found of the 4 files for $build: delete them, then run this again." >&2
+            exit 1
+          fi
+          if [ "$found" -eq 4 ]; then echo released=true; else echo released=false; fi >> "$GITHUB_OUTPUT"
 
   build:
     needs: plan
@@ -95,27 +109,30 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with: { path: prebuilt, merge-multiple: true }
+      # One pre-release holds every build, as each file is named after its tag and patches. A file there is never
+      # replaced: published tscore versions trust its sha256.
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.plan.outputs.tag }}
         run: |
-          gh release create "$TAG" prebuilt/*.tar.xz --target "$GITHUB_SHA" --title "$TAG" --latest=false \
-            --notes "scriptc ${TAG#scriptc-} prebuilt for tscore setup: the tag and the first 12 characters of its patches' sha256."
+          gh release view scriptc >/dev/null 2>&1 ||
+            gh release create scriptc --target "$GITHUB_SHA" --title scriptc --prerelease --latest=false \
+              --notes "The prebuilt scriptc tscore setup downloads: scriptc-<tag>-<first 12 characters of its patches' sha256>-<system>. Each tscore version lists its own, with their sha256, in packages/tscore/scriptc/prebuilt.txt."
+          gh release upload scriptc prebuilt/*.tar.xz
       # Setup trusts only the sha256s in prebuilt.txt, so they reach it through a pull request someone merges.
       - name: Pull request
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.plan.outputs.tag }}
+          BUILD: ${{ needs.plan.outputs.build }}
         run: |
           list=packages/tscore/scriptc/prebuilt.txt
           { grep '^#' "$list"; for file in prebuilt/*.tar.xz; do echo "$(basename "$file") $(sha256sum "$file" | cut -d' ' -f1)"; done; } > lines
           mv lines "$list"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -c "prebuilt/$TAG"
-          git commit -am "Use the prebuilt $TAG"
-          git push origin "prebuilt/$TAG"
-          gh pr create --base main --head "prebuilt/$TAG" --title "Use the prebuilt $TAG" \
-            --body "The scriptc workflow built these for $GITHUB_SHA and put them on the $TAG release. Merging lets tscore setup download them, and tscore publish again."
+          git switch -c "prebuilt/$BUILD"
+          git commit -am "Use the prebuilt $BUILD"
+          git push origin "prebuilt/$BUILD"
+          gh pr create --base main --head "prebuilt/$BUILD" --title "Use the prebuilt $BUILD" \
+            --body "The scriptc workflow built these for $GITHUB_SHA and uploaded them to the scriptc release. Merging lets tscore setup download them, and tscore publish again."
