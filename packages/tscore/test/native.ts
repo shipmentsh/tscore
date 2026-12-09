@@ -4,7 +4,7 @@
 // (csharp runs the C# host against the core's DLL on Windows, and on a Mac against the core built as a dylib with the
 // DLL's two exports.)
 // With --dev, tscore dev runs the core in Node, and the host is built with a stand-in.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -40,7 +40,7 @@ function printed(stdout: Readable, text: string): Promise<void> {
   return new Promise((resolve, reject) => {
     let out = "";
     stdout.setEncoding("utf8").on("data", (chunk: string) => {
-      if (!out.includes(text) && (out += chunk).includes(text)) resolve();
+      if (!out.includes(text) && (out += chunk.replaceAll("\r\n", "\n")).includes(text)) resolve();
     });
     stdout.on("end", () =>
       reject(new Error(`the check ended before printing ${JSON.stringify(text)}:\n${out}`)),
@@ -90,7 +90,8 @@ async function checkControl(check: string[], flags: string[], env: NodeJS.Proces
   } finally {
     // The whole group: dbus-run-session leaves its app and its daemon, which holds the pipe.
     if (app?.pid && app.exitCode === null) {
-      if (process.platform === "win32") spawn("taskkill", ["/T", "/F", "/PID", String(app.pid)]);
+      if (process.platform === "win32")
+        spawnSync("taskkill", ["/T", "/F", "/PID", String(app.pid)]);
       else process.kill(-app.pid);
     }
     app?.stdout.destroy();
@@ -224,12 +225,13 @@ try {
     }
     const dotnet = which("dotnet") ?? join(process.env.HOME!, ".dotnet", "dotnet");
     await run([dotnet, "build", "-v", "q", "-nologo", "-p:EnableWindowsTargeting=true", "csharp"]);
-    const check = [dotnet, "csharp/bin/Debug/net11.0/Check.dll", storage];
+    const program = `csharp/bin/Debug/net11.0${process.platform === "win32" ? "-windows10.0.19041.0" : ""}/Check.dll`;
+    const check = [dotnet, program, storage];
     process.stdout.write(await run(check));
     if (!(await run([...check, "again"])).includes("kept at start: 2"))
       throw new Error("the kept notes weren't read on the next start");
     console.log("ok: kept values are read at the next start");
-    await checkControl([dotnet, "csharp/bin/Debug/net11.0/Check.dll", fresh(), "linger"], []);
+    await checkControl([dotnet, program, fresh(), "linger"], []);
   } else if (platform === "android") {
     const adb = findAdb();
     // As tscore dev builds it, with --dev.
@@ -276,5 +278,5 @@ try {
 } finally {
   devProcess?.kill();
   usbmuxd?.close();
-  for (const folder of folders) rmSync(folder, { recursive: true, force: true });
+  for (const folder of folders) rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
 }
