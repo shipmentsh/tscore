@@ -51,6 +51,8 @@ case "$(uname -s)" in
   MINGW* | MSYS* | CYGWIN*) OS=Windows EXE=.exe ARCH="$(node -p process.arch)" ;;
   *) OS="$(uname -s)" EXE= ;;
 esac
+# Git Bash's tar reads C:\ in the paths scriptc's build gives it as a remote host.
+[ "$OS" != Windows ] || export TAR_OPTIONS="--force-local --no-unquote"
 if [ "$OS-$ARCH" = Windows-arm64 ]; then
   echo "scriptc builds on Windows with x64 Node, which ARM64 Windows runs emulated: install it from nodejs.org" >&2
   exit 1
@@ -226,11 +228,10 @@ if [ -n "${ANDROID_NDK_ROOT:-}" ]; then pack android-arm64; fi
 echo "$RUNTIME" > ../runtime
 # The native compiler: scriptc compiled by itself, which builds about twice as fast as scriptc under node. It finds the
 # runtime packs of the other targets beside its own, and is optimized with the profile profile.sh collected. Its build
-# takes up to 14 GB of heap, past the 8 GB it took before the patches grew; without that memory, tscore runs scriptc
-# under node.
+# takes up to 8 GB of heap, as upstream's does; without that memory, tscore runs scriptc under node.
 rm -rf ../native ../.scriptc
 tar -xJf "$HERE/cli.profdata.tar.xz" -C ..
-if SCRIPTC_NATIVE_PROFILE_USE="$(pwd)/../cli.profdata" node --max-old-space-size=14336 --import tsx scripts/build-native-cli.mts ../native; then
+if SCRIPTC_NATIVE_PROFILE_USE="$(pwd)/../cli.profdata" node --max-old-space-size=8192 --import tsx scripts/build-native-cli.mts ../native; then
   for pack in packages/runtime-*/; do
     name="$(basename "$pack")"
     if [ -d "$pack/artifacts" ] && [ ! -e "../native/lib/$name" ]; then ln -s "$(pwd)/$pack" "../native/lib/$name"; fi

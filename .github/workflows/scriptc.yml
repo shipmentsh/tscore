@@ -64,7 +64,7 @@ jobs:
       # cl.exe and the ARM64 build tools on PATH, which build the Windows packs.
       - if: runner.os == 'Windows'
         uses: ./.github/actions/msvc
-      # The native compiler's build takes up to 14 GB of heap, and the 16 GB Linux runners have little swap.
+      # The native compiler's build takes up to 8 GB of heap plus LLVM's, and the 16 GB Linux runners have little swap.
       - if: runner.os == 'Linux'
         run: |
           file=/mnt/swapfile; mountpoint -q /mnt || file=/var/tmp/swapfile
@@ -73,12 +73,10 @@ jobs:
       - uses: ./.github/actions/setup
         with: { scriptc: false }
       - run: npm install -g pnpm@11.1.3
-      # Git's GNU tar on Windows reads C: in scriptc's paths as a host, and \n or \r in a -C folder as escapes.
-      # Windows' own tar can't unpack the .tar.xz toolchain.
       - run: node packages/tscore/cli/index.ts setup
         env:
           TSCORE_SCRIPTC_SOURCE: "1"
-          TAR_OPTIONS: ${{ runner.os == 'Windows' && '--force-local --no-unquote' || '' }}
+          SCRIPTC_TIMING: "1"
       - run: sh packages/tscore/scriptc/pack.sh ~/.tscore/scriptc-0.5.2 prebuilt ${{ matrix.extras }}
       - uses: actions/upload-artifact@v7
         with:
@@ -103,7 +101,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.plan.outputs.tag }}
         run: |
-          gh release create "$TAG" prebuilt/*.tar.xz --target "$GITHUB_SHA" --title "$TAG" \
+          gh release create "$TAG" prebuilt/*.tar.xz --target "$GITHUB_SHA" --title "$TAG" --latest=false \
             --notes "scriptc ${TAG#scriptc-} prebuilt for tscore setup: the tag and the first 12 characters of its patches' sha256."
       # Setup trusts only the sha256s in prebuilt.txt, so they reach it through a pull request someone merges.
       - name: Pull request
