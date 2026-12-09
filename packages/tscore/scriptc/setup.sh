@@ -1,6 +1,6 @@
 #!/bin/sh
 # Puts the pinned, patched scriptc into the folder given (tscore setup passes ~/.tscore/scriptc-0.5.2), and does
-# nothing when it's already there. Where tscore's releases have it prebuilt for this system, tag and patches, with its
+# nothing when it's already there. Where the scriptc release has it prebuilt for this system, tag and patches, with its
 # sha256 in prebuilt.txt, it downloads that; otherwise, or with TSCORE_SCRIPTC_SOURCE set, it builds it, which needs git,
 # node, pnpm 11 and curl, with Xcode on a Mac, clang on Linux, or Git Bash and x64 Node on Windows, which runs emulated
 # on ARM64 Windows. With ANDROID_NDK_ROOT set, as tscore setup does when there's an NDK, it also builds the Android
@@ -117,7 +117,7 @@ SUM="$(awk -v name="$ASSET" '$1 == name { print $2 }' "$HERE/prebuilt.txt" 2>/de
 SOURCE="set TSCORE_SCRIPTC_SOURCE=1 to build it from source instead, which takes 35 to 40 minutes"
 if [ -n "$SUM" ] && [ -z "${TSCORE_SCRIPTC_SOURCE:-}" ]; then
   echo "Downloading the prebuilt $ASSET"
-  URL="${TSCORE_SCRIPTC_RELEASES:-https://github.com/shipmentsh/tscore/releases/download}/${ASSET%-*-*.tar.xz}/$ASSET"
+  URL="${TSCORE_SCRIPTC_RELEASES:-https://github.com/shipmentsh/tscore/releases/download/scriptc}/$ASSET"
   if ! curl -fsSL --retry 4 --retry-all-errors "$URL" -o "$ASSET"; then
     rm -f "$ASSET"
     echo "$URL didn't download: run tscore setup again, or $SOURCE" >&2
