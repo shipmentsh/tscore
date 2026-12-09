@@ -159,13 +159,11 @@ jobs:
           path: ~/.nuget/packages
           key: nuget-${{ hashFiles('packages/tscore/hosts/csharp/**/*.csproj', 'packages/tscore/test/kitchen/csharp/**/*.csproj') }}
           restore-keys: nuget-
-      # cl.exe on PATH, which links the core's DLL.
-      - uses: ./.github/actions/msvc
       - uses: ./.github/actions/setup
       - run: node packages/tscore/test/native.ts csharp
       - run: node packages/tscore/test/native.ts csharp --dev
 
-  # x64 Node and scriptc, emulated, cross-compile the core, and the ARM64 cl links it for the ARM64 dotnet.
+  # x64 Node and scriptc, emulated, cross-compile the core, and scriptc's Zig links it for the ARM64 dotnet.
   windows-arm:
     needs: changes
     if: ${{ needs.changes.outputs.windows == 'true' }}
@@ -182,10 +180,10 @@ jobs:
           path: ~/.nuget/packages
           key: nuget-arm64-${{ hashFiles('packages/tscore/hosts/csharp/**/*.csproj', 'packages/tscore/test/kitchen/csharp/**/*.csproj') }}
           restore-keys: nuget-arm64-
-      - uses: ./.github/actions/msvc
-        with: { arch: arm64 }
       - uses: ./.github/actions/setup
         with: { node-architecture: x64 }
+      # x64 Node can't tell it's on ARM64.
+      - run: echo TSCORE_WINDOWS_ARCH=arm64 >> "$GITHUB_ENV"
       - run: node packages/tscore/test/native.ts csharp
       - run: node packages/tscore/test/native.ts csharp --dev
 

@@ -8,12 +8,13 @@
       <!-- No trailing slash: in a quoted argument, \" would escape the closing quote. -->
       <TSCoreOut>$([System.IO.Path]::Combine($(MSBuildProjectDirectory), $(IntermediateOutputPath), tscore))</TSCoreOut>
       <TSCoreRelease Condition="'$(Configuration)' == 'Release'">--release</TSCoreRelease>
-      <!-- The app's architecture. The core's follows the Developer Command Prompt's cl, which links it. -->
+      <!-- The app's architecture, which the core is built for. -->
       <TSCoreArch Condition="$(RuntimeIdentifier.EndsWith('-arm64')) or '$(Platform)' == 'ARM64'">arm64</TSCoreArch>
       <TSCoreArch Condition="'$(TSCoreArch)' == '' and ($(RuntimeIdentifier.EndsWith('-x64')) or '$(Platform)' == 'x64')">x64</TSCoreArch>
+      <!-- Without one, as for AnyCPU, tscore picks it. -->
+      <TSCoreEnvironment Condition="'$(TSCoreArch)' != ''">TSCORE_WINDOWS_ARCH=$(TSCoreArch)</TSCoreEnvironment>
     </PropertyGroup>
-    <Error Condition="'$(TSCoreArch)' != '' and '$(VSCMD_ARG_TGT_ARCH)' != '' and '$(TSCoreArch)' != '$(VSCMD_ARG_TGT_ARCH)'" Text="The app builds for $(TSCoreArch), but the Developer Command Prompt's cl builds for $(VSCMD_ARG_TGT_ARCH): use the x64 Native Tools Command Prompt for x64, and the ARM64 Native Tools or x64_arm64 Cross Tools one for arm64." />
-    <Exec Command="node &quot;$(TSCoreCli)&quot; build --target windows --csharp &quot;$(TSCoreOut)&quot; --namespace $(TSCoreNamespace) --dll &quot;$(TSCoreOut)&quot; $(TSCoreRelease)" WorkingDirectory="$(TSCoreRoot)" />
+    <Exec Command="node &quot;$(TSCoreCli)&quot; build --target windows --csharp &quot;$(TSCoreOut)&quot; --namespace $(TSCoreNamespace) --dll &quot;$(TSCoreOut)&quot; $(TSCoreRelease)" WorkingDirectory="$(TSCoreRoot)" EnvironmentVariables="$(TSCoreEnvironment)" />
     <ItemGroup>
       <Compile Include="$(TSCoreOut)\*.cs" />
       <TSCoreLibrary Include="$(TSCoreOut)\*.dll" />

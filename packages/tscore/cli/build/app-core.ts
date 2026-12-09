@@ -11,7 +11,7 @@ import type { Surface } from "../surface/types.ts";
 import { run } from "../tools.ts";
 import { buildCore } from "./core.ts";
 import { writeHeader } from "./header.ts";
-import { msvc } from "./link/windows.ts";
+import { zig, zigCc } from "./link/windows.ts";
 import type { Project } from "./project.ts";
 import { hasScriptc } from "./scriptc.ts";
 import { appleTargets, archiveOf, type Target } from "./targets.ts";
@@ -55,8 +55,8 @@ function standInCommands(
   const compile = ["-c", source, "-I", include, "-o", object];
   if (target === "windows")
     return [
-      [msvc("cl"), "/nologo", "/c", `/I${include}`, `/Fo:${object}`, source],
-      [msvc("lib"), "/nologo", `/OUT:${out}`, object],
+      [...zigCc(), ...compile],
+      [zig(), "ar", "rcs", out, object],
     ];
   if (target === "android")
     return [

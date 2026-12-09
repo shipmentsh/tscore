@@ -101,12 +101,23 @@ own_cache() {
     rm -rf ../cache && mkdir -p ../cache && echo "$VERSION $PATCHED" > ../cache/scriptc
   fi
 }
+# Patch 08 gives the ARM64 Windows pack version 0.5.1, which scriptc refuses beside 0.5.2. Fix it in the patch at the
+# next scriptc bump, which needs a new prebuilt anyway.
+pack_versions() {
+  for file in native/lib/runtime-win32-arm64-msvc/package.json native/lib/runtime-win32-arm64-msvc/runtime-pack.json \
+    src/packages/runtime-win32-arm64-msvc/package.json src/packages/runtime-win32-arm64-msvc/runtime-pack.json; do
+    if [ -f "$file" ]; then
+      sed "s/^  \"version\": \"[^\"]*\"/  \"version\": \"${VERSION#v}\"/" "$file" > "$file.new" && mv "$file.new" "$file"
+    fi
+  done
+}
 # The prebuilt build's name for this system, which pack.sh packs a build under.
 ASSET="scriptc-${VERSION#v}-$(echo "$PATCHED" | cut -c1-12)-$(echo "$OS" | tr '[:upper:]' '[:lower:]')-$ARCH.tar.xz"
 if fits; then
   fetch_zig
   echo "$ASSET" > asset
   own_cache
+  pack_versions
   echo "scriptc $VERSION is already built in $(pwd)"
   exit 0
 fi
@@ -134,6 +145,7 @@ if [ -n "$SUM" ] && [ -z "${TSCORE_SCRIPTC_SOURCE:-}" ]; then
   if fits; then
     fetch_zig
     own_cache
+    pack_versions
     echo "scriptc $VERSION is in $(pwd)"
     exit 0
   fi
@@ -246,3 +258,4 @@ cd ..
 echo "$ASSET" > asset
 echo "$STAMP" > built
 own_cache
+pack_versions
