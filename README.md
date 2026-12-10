@@ -1,5 +1,9 @@
 # TScore
 
+[![Shipment](https://raw.githubusercontent.com/shipmentsh/tscore/main/.github/shipment.svg)](https://shipment.sh)
+[![npm](https://img.shields.io/npm/v/create-tscore?style=for-the-badge&labelColor=080c0d&color=ff9a4a)](https://www.npmjs.com/package/create-tscore)
+[![License: Apache 2.0](https://img.shields.io/github/license/shipmentsh/tscore?style=for-the-badge&labelColor=080c0d&color=86d8a8)](https://github.com/shipmentsh/tscore/blob/main/LICENSE)
+
 Write your app's logic once in TypeScript. TScore compiles it to machine code for iOS, Android, macOS, Windows and Linux. Each app keeps its own native UI.
 
 ## What you get
@@ -211,15 +215,15 @@ Most TypeScript does, including npm packages such as zod, date-fns and TanStack 
 
 ## Commands
 
-| Command                     | What it does                                                  |
-| --------------------------- | ------------------------------------------------------------- |
-| `tscore setup`              | Gets scriptc ahead of time. |
-| `tscore check`              | Shows what won't compile.                                     |
-| `tscore build --target <t>` | Compiles the core for a platform.                             |
-| `tscore dev`                | Runs the core for the debug apps.                             |
-| `tscore state`              | Shows what the running app's core holds.                      |
-| `tscore call <fn>`          | Calls the running app's core.                                 |
-| `tscore --help`             | Lists every command and flag.                                 |
+| Command                     | What it does                             |
+| --------------------------- | ---------------------------------------- |
+| `tscore setup`              | Gets scriptc ahead of time.              |
+| `tscore check`              | Shows what won't compile.                |
+| `tscore build --target <t>` | Compiles the core for a platform.        |
+| `tscore dev`                | Runs the core for the debug apps.        |
+| `tscore state`              | Shows what the running app's core holds. |
+| `tscore call <fn>`          | Calls the running app's core.            |
+| `tscore --help`             | Lists every command and flag.            |
 
 ## Debug
 
