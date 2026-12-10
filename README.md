@@ -13,11 +13,11 @@ Write your app's logic once in TypeScript. TScore compiles it to machine code fo
 
 ## Start
 
-Needs Node 24 or later. For agents, see [`docs/agents.md`](https://tscore.dev/docs/agents.md).
-
 ```sh
 npm create tscore
 ```
+
+Needs Node 24+. For agents, see [`docs/agents.md`](https://tscore.dev/docs/agents.md).
 
 ## Write a core
 
@@ -132,6 +132,19 @@ export async function addNote(title: string) {
 }
 ```
 
+## Develop
+
+```sh
+npm run dev
+```
+
+Press `i`, `m` or `a` to open the app on iOS, macOS or Android.
+
+- **Core:** reloads in ~30 ms without losing state.
+- **SwiftUI & Jetpack Compose:** changed views reload in ~0.5 s, keeping UI state.
+- **WinUI & GTK:** reloads the core on save.
+- **Previews:** Xcode and Android Studio use `NotesCore.preview()` with each state's `sample`.
+
 ## API
 
 ### tscore
@@ -207,16 +220,6 @@ Most TypeScript does, including npm packages such as zod, date-fns and TanStack 
 | `tscore state`              | Shows what the running app's core holds.                      |
 | `tscore call <fn>`          | Calls the running app's core.                                 |
 | `tscore --help`             | Lists every command and flag.                                 |
-
-## Develop
-
-`tscore dev` runs the core in Node, and a save reaches the debug app in about 30 ms without losing its state. Press `i`, `m` or `a` to open it on iOS, macOS or Android.
-
-- **SwiftUI** loads changed views and functions into the running app in about half a second, keeping `@State`.
-- **Jetpack Compose** loads changed functions in about half a second, keeping `remember` values.
-- **WinUI and GTK** reload the core.
-
-Previews in Xcode and Android Studio use `NotesCore.preview()`, which shows each state's `sample`.
 
 ## Debug
 
