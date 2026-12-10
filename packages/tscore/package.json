@@ -1,7 +1,7 @@
 {
   "name": "@shipmentsh/tscore",
   "version": "0.1.1",
-  "description": "Write your app's logic once in TypeScript. TScore compiles it to machine code for iOS, Android, macOS, Windows and Linux. Each app keeps its own native UI.",
+  "description": "Write app logic in TypeScript, compile to native for iOS, Android, macOS, Windows and Linux.",
   "keywords": [
     "cross-platform",
     "gtk",

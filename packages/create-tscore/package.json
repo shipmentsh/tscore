@@ -1,7 +1,7 @@
 {
   "name": "create-tscore",
   "version": "0.1.1",
-  "description": "Make an app with TScore. Write its logic once in TypeScript, and TScore compiles it to machine code for iOS, Android, macOS, Windows and Linux. Each platform keeps its own native UI.",
+  "description": "Create an app with TScore",
   "keywords": [
     "create",
     "jetpack-compose",
