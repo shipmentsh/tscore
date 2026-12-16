@@ -1,15 +1,15 @@
-`in` with a member name over a typed array that may be undefined: @noble/hashes' isBytes tests
-`'BYTES_PER_ELEMENT' in a` where a's instantiation is `Uint8Array | undefined`. 0.5.1 answers that name over a typed
-array alone but fences a union with a typed array arm, deferring the whole statement, which then throws even when its
-`instanceof` test is already true. So `sha256(bytes)` and every one-step @noble hash threw, and viem with them. A typed
-array arm now answers from Node's prototype chain for its kind, as the lone receiver does; element indexes and
-Buffer-only names keep the fence. Meant to go upstream.
+`in` with a member name over a typed array that may be undefined: @noble/hashes' isBytes tests `'BYTES_PER_ELEMENT' in
+a` where a's instantiation is `Uint8Array | undefined`. 0.5.1 answers that name over a typed array alone but fences a
+union with a typed array arm, deferring the whole statement, which then throws even when its `instanceof` test is
+already true. So `sha256(bytes)` and every one-step @noble hash threw, and viem with them. A typed array arm now answers
+from Node's prototype chain for its kind, as the lone receiver does; element indexes and Buffer-only names keep the
+fence. Upstream merged its own version (#5308) after 0.6.0: drop this patch at the next release.
 
 diff --git a/packages/compiler/src/frontend/lowering/expressions/relational.ts b/packages/compiler/src/frontend/lowering/expressions/relational.ts
-index ba5afefc1f..89f1b15490 100644
+index afc52cbe..ce8337d4 100644
 --- a/packages/compiler/src/frontend/lowering/expressions/relational.ts
 +++ b/packages/compiler/src/frontend/lowering/expressions/relational.ts
-@@ -3668,6 +3668,22 @@ export function lowerInExpression(
+@@ -3746,6 +3746,22 @@ export function lowerInExpression(
          answers.push({ tag, has: verdict, arm });
          continue;
        }
@@ -34,7 +34,7 @@ index ba5afefc1f..89f1b15490 100644
          staticAnswers = false;
 diff --git a/tests/corpus/typed-array-in-maybe-undefined.js b/tests/corpus/typed-array-in-maybe-undefined.js
 new file mode 100644
-index 0000000000..825786d02a
+index 00000000..825786d0
 --- /dev/null
 +++ b/tests/corpus/typed-array-in-maybe-undefined.js
 @@ -0,0 +1,15 @@

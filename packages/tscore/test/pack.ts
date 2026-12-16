@@ -55,7 +55,7 @@ function stagePackedTscore(targetRoot: string, installName: string): void {
 function canReadScriptc(): boolean {
   if (process.env.TSCORE_SCRIPTC) return true;
   try {
-    accessSync(join(homedir(), ".tscore", "scriptc-0.5.2", "built"), constants.R_OK);
+    accessSync(join(homedir(), ".tscore", "scriptc-0.6.0", "built"), constants.R_OK);
     return true;
   } catch {
     return false;

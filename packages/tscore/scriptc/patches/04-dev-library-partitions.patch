@@ -13,7 +13,7 @@ gone. On a 34 MB core an edit's objects take about 0.3 s instead of 2.9 s. The n
 same. Upstream candidate.
 
 diff --git a/packages/compiler/src/backend/library-pack.ts b/packages/compiler/src/backend/library-pack.ts
-index 164790e384..79ebaf1b29 100644
+index 164790e3..79ebaf1b 100644
 --- a/packages/compiler/src/backend/library-pack.ts
 +++ b/packages/compiler/src/backend/library-pack.ts
 @@ -5,6 +5,7 @@ import { basename, dirname, join } from "node:path";
@@ -103,7 +103,7 @@ index 164790e384..79ebaf1b29 100644
        for (const [index, archive] of selection.archives.entries()) {
          const input = stage.replacements.get(archive)!;
 diff --git a/packages/compiler/src/backend/llvm/split.test.ts b/packages/compiler/src/backend/llvm/split.test.ts
-index 01cdbd0e62..c9b375b81c 100644
+index 01cdbd0e..c9b375b8 100644
 --- a/packages/compiler/src/backend/llvm/split.test.ts
 +++ b/packages/compiler/src/backend/llvm/split.test.ts
 @@ -3,7 +3,7 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
@@ -136,7 +136,7 @@ index 01cdbd0e62..c9b375b81c 100644
  
  test("every shard compiles and its merged object exposes only canonical public definitions", async () => {
 diff --git a/packages/compiler/src/backend/llvm/split.ts b/packages/compiler/src/backend/llvm/split.ts
-index a2dd21163d..e1c9cac3e8 100644
+index a2dd2116..e1c9cac3 100644
 --- a/packages/compiler/src/backend/llvm/split.ts
 +++ b/packages/compiler/src/backend/llvm/split.ts
 @@ -49,14 +49,6 @@ export interface LlvmProgramSplitOptions {
@@ -167,10 +167,10 @@ index a2dd21163d..e1c9cac3e8 100644
 -  });
 -}
 diff --git a/packages/compiler/src/backend/native/contracts.ts b/packages/compiler/src/backend/native/contracts.ts
-index 2d7527e439..ae75386c66 100644
+index e444dcfd..e9ab1b42 100644
 --- a/packages/compiler/src/backend/native/contracts.ts
 +++ b/packages/compiler/src/backend/native/contracts.ts
-@@ -539,10 +539,12 @@ export interface LibArchiveOptions {
+@@ -552,10 +552,12 @@ export interface LibArchiveOptions {
     * spelling. Library assembly uses this for the identity-free projection of
     * a complete caller-visible TU; its bytes drive every native cache key. */
    programSource?: string;
@@ -188,7 +188,7 @@ index 2d7527e439..ae75386c66 100644
    /** Canonical externally visible definitions retained while the shard merge
     * demotes generated cross-shard linkage back to local symbols. */
 diff --git a/packages/compiler/src/index.ts b/packages/compiler/src/index.ts
-index eeb2130281..39431c1805 100644
+index a818e6f0..cc4d3bc2 100644
 --- a/packages/compiler/src/index.ts
 +++ b/packages/compiler/src/index.ts
 @@ -166,11 +166,7 @@ import {
@@ -201,10 +201,10 @@ index eeb2130281..39431c1805 100644
 -  splitLlvmProgramFile,
 -} from "./backend/llvm/split.js";
 +import { splitLlvmProgram, splitLlvmProgramFile } from "./backend/llvm/split.js";
+ import { splitSanitizedProgramFile } from "./backend/llvm/partition.js";
  import {
    emitLibraryIdentityLines,
-   replaceLibraryIdentity,
-@@ -2778,21 +2774,14 @@ async function compileLibraryNative(
+@@ -2838,21 +2834,14 @@ async function compileLibraryNative(
    const localizeSymbols = libraryLocalizeSymbols(profile);
    let identityLlvmSource: string | undefined;
    let programSource: string | undefined;
@@ -229,7 +229,7 @@ index eeb2130281..39431c1805 100644
      identityLlvmSource = emitLibraryIdentityLines(
        {
          buildIdSymbol: profile.sidecar.buildIdSymbol,
-@@ -2803,13 +2792,6 @@ async function compileLibraryNative(
+@@ -2863,13 +2852,6 @@ async function compileLibraryNative(
        "",
      ).join("\n");
    }
@@ -243,7 +243,7 @@ index eeb2130281..39431c1805 100644
    const packTarget = !sanitize ? nativeCodegenTarget() : null;
    if (!sanitize && packTarget === null)
      throw new NativeCodegenError(
-@@ -2820,12 +2802,6 @@ async function compileLibraryNative(
+@@ -2880,12 +2862,6 @@ async function compileLibraryNative(
      cPath: llvmPath,
      ...(programSource !== undefined ? { programSource } : {}),
      ...(identityLlvmSource !== undefined ? { identityLlvmSource } : {}),
@@ -257,10 +257,10 @@ index eeb2130281..39431c1805 100644
      cacheIdentity: "scriptc-generated-library-v1",
      sanitize,
 diff --git a/packages/compiler/src/native/compiler.ts b/packages/compiler/src/native/compiler.ts
-index 42b5870c84..5f2913148d 100644
+index 92d0b239..b626be07 100644
 --- a/packages/compiler/src/native/compiler.ts
 +++ b/packages/compiler/src/native/compiler.ts
-@@ -65,7 +65,7 @@ import {
+@@ -68,7 +68,7 @@ import {
    libraryWasmRefusal,
  } from "../library/prepare.js";
  import { clearFenceEvalCaches } from "../library/fence-eval.js";
@@ -269,15 +269,15 @@ index 42b5870c84..5f2913148d 100644
  import { compilerInstalledPackage, type NativeToolchain } from "./toolchain.js";
  import { setIslandBuildHost } from "../node-islands/host.js";
  import { createComptimeEvaluator } from "../frontend/comptime.js";
-@@ -81,7 +81,6 @@ import {
+@@ -84,7 +84,6 @@ import {
    type NativeProfileMatch,
    type NativeProfileOptions,
  } from "../backend/native-profile.js";
 -import { splitLlvmLibraryProgram } from "../backend/llvm/split.js";
  import {
+   deferredFrontendCacheWrite,
    nativeFrontendExclusions,
-   prepareNativeExecutable,
-@@ -462,44 +461,27 @@ export class NativeCompiler {
+@@ -471,44 +470,27 @@ export class NativeCompiler {
      output: string,
      source: string,
      optimization: NativeOptimization,
@@ -336,8 +336,8 @@ index 42b5870c84..5f2913148d 100644
 +    );
    }
  
-   compile(entry: string, options: CompileRequestOptions): CompileRequestResult {
-@@ -717,7 +699,6 @@ export class NativeCompiler {
+   /** The program objects of a sanitized build. One clang on a large module
+@@ -839,7 +821,6 @@ export class NativeCompiler {
              object,
              entry,
              optimization,
@@ -345,7 +345,7 @@ index 42b5870c84..5f2913148d 100644
              false,
              profile,
              digestLlvm,
-@@ -1032,6 +1013,7 @@ export class NativeCompiler {
+@@ -1159,6 +1140,7 @@ export class NativeCompiler {
        const stagedArchive = join(stage, wasm ? "output.wasm" : "output.a");
        const localizeSymbols = libraryLocalizeSymbols(profile);
        const program = join(stage, "program" + toolchain.target.outputSuffixes.obj);
@@ -353,7 +353,7 @@ index 42b5870c84..5f2913148d 100644
        if (options.sanitize) {
          runNativeTool(sanitizerDriver(toolchain), [
            ...sanitizerFlags(toolchain, profile.optimization),
-@@ -1042,14 +1024,13 @@ export class NativeCompiler {
+@@ -1169,14 +1151,13 @@ export class NativeCompiler {
          ]);
          requireNativeArtifact(program);
        } else
@@ -370,7 +370,7 @@ index 42b5870c84..5f2913148d 100644
        timing("native-object");
        if (wasm) {
          linkNativeWasmLibrary({
-@@ -1063,7 +1044,7 @@ export class NativeCompiler {
+@@ -1190,7 +1171,7 @@ export class NativeCompiler {
        } else {
          archiveNativeLibrary({
            toolchain,
@@ -380,7 +380,7 @@ index 42b5870c84..5f2913148d 100644
            stage,
            runtime,
 diff --git a/packages/compiler/src/native/library.ts b/packages/compiler/src/native/library.ts
-index cee1e38644..92c3f97a52 100644
+index cee1e386..92c3f97a 100644
 --- a/packages/compiler/src/native/library.ts
 +++ b/packages/compiler/src/native/library.ts
 @@ -102,15 +102,14 @@ export function localizeNativeLibrary(
@@ -413,7 +413,7 @@ index cee1e38644..92c3f97a52 100644
      ...process.env,
      ZERO_AR_DATE: "1",
 diff --git a/tests/harness/library-mode.test.ts b/tests/harness/library-mode.test.ts
-index bd76d3ed7e..35dba2bca9 100644
+index 28cf1af0..06352ba3 100644
 --- a/tests/harness/library-mode.test.ts
 +++ b/tests/harness/library-mode.test.ts
 @@ -76,7 +76,7 @@
@@ -538,6 +538,6 @@ index bd76d3ed7e..35dba2bca9 100644
 +    expect(run.stdout).toBe(`sum: ${1 + ((modules * steps - 1) * modules * steps) / 2}\n`);
 +  });
 +
-   /* ── K12: the npm posture's compile side ─────────────────────────────── */
- 
-   test("K12: an eligible npm package (and its own dep) compiles statically", async () => {
+   /* ── K17: a split piece in a boxed union key ─────────────────────────────
+    * The piece's inferred `string | undefined` type is the key of a Map and
+    * the element of a Set. A library build represents that union as a tagged

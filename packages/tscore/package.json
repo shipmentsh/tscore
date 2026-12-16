@@ -1,7 +1,7 @@
 {
   "name": "@shipmentsh/tscore",
   "version": "0.1.1",
-  "description": "Write app logic in TypeScript, compile to native for iOS, Android, macOS, Windows and Linux.",
+  "description": "Share app logic in TypeScript, compile to native for iOS, Android, macOS, Windows and Linux.",
   "keywords": [
     "cross-platform",
     "gtk",
@@ -93,7 +93,7 @@
     "postpack": "rm -f README.md"
   },
   "dependencies": {
-    "@scriptc/threads": "0.5.2",
+    "@scriptc/threads": "0.6.0",
     "tsc-ts": "0.1.5"
   },
   "devDependencies": {
@@ -103,7 +103,7 @@
     "jsdom": "31.0.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "vite-plus": "1.10.0"
+    "vite-plus": "1.11.0"
   },
   "peerDependencies": {
     "react": ">=18"

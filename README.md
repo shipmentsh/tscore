@@ -21,7 +21,7 @@ Write your app's logic once in TypeScript. TScore compiles it to machine code fo
 npm create tscore
 ```
 
-Needs Node 24+. For agents, see [`docs/agents.md`](https://tscore.dev/docs/agents.md).
+<sub>Needs Node 24+. For agents, see [`docs/agents.md`](https://tscore.dev/docs/agents.md).</sub>
 
 ## Write a core
 

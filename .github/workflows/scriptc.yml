@@ -91,7 +91,7 @@ jobs:
         env:
           TSCORE_SCRIPTC_SOURCE: "1"
           SCRIPTC_TIMING: "1"
-      - run: sh packages/tscore/scriptc/pack.sh ~/.tscore/scriptc-0.5.2 prebuilt ${{ matrix.extras }}
+      - run: sh packages/tscore/scriptc/pack.sh ~/.tscore/scriptc-0.6.0 prebuilt ${{ matrix.extras }}
       - uses: actions/upload-artifact@v7
         with:
           name: scriptc-${{ matrix.runner }}

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Puts the pinned, patched scriptc into the folder given (tscore setup passes ~/.tscore/scriptc-0.5.2), and does
+# Puts the pinned, patched scriptc into the folder given (tscore setup passes ~/.tscore/scriptc-0.6.0), and does
 # nothing when it's already there. Where the scriptc release has it prebuilt for this system, tag and patches, with its
 # sha256 in prebuilt.txt, it downloads that; otherwise, or with TSCORE_SCRIPTC_SOURCE set, it builds it, which needs git,
 # node, pnpm 11 and curl, with Xcode on a Mac, clang on Linux, or Git Bash and x64 Node on Windows, which runs emulated
@@ -13,7 +13,7 @@ set -eu
 export LC_ALL=C
 : "${1:?usage: setup.sh <folder>}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
-VERSION=v0.5.2
+VERSION=v0.6.0
 PATCHES="$HERE/patches"
 
 sha256() { if command -v shasum >/dev/null; then shasum -a 256; else sha256sum; fi | cut -d' ' -f1; }
@@ -31,18 +31,20 @@ done | sha256)"
 mkdir -p "$1"
 cd "$1"
 # One setup at a time in a folder: builds that start together wait for the first, then find scriptc there. A lock
-# whose setup is gone, or that never got its pid, is taken over.
+# whose setup is gone, that another host or container took (a container's pids start over), or that never got its pid,
+# is taken over.
 LOCK="$(pwd)/setup.lock"
 until mkdir "$LOCK" 2>/dev/null; do
   if [ -f "$LOCK/pid" ]; then
-    kill -0 "$(cat "$LOCK/pid")" 2>/dev/null || rm -rf "$LOCK"
+    read -r pid host < "$LOCK/pid"
+    { [ "$host" = "$(hostname)" ] && kill -0 "$pid" 2>/dev/null; } || rm -rf "$LOCK"
   elif [ -n "$(find "$LOCK" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
     rm -rf "$LOCK"
   fi
   [ -n "${WAITING:-}" ] || { echo "Waiting for the tscore setup running in $(pwd)"; WAITING=1; }
   sleep 1
 done
-echo $$ > "$LOCK/pid"
+echo "$$ $(hostname)" > "$LOCK/pid"
 trap 'rm -rf "$LOCK"' EXIT
 trap 'exit 130' INT TERM
 ARCH="$(uname -m | sed -e s/aarch64/arm64/ -e s/x86_64/x64/)"
@@ -101,23 +103,12 @@ own_cache() {
     rm -rf ../cache && mkdir -p ../cache && echo "$VERSION $PATCHED" > ../cache/scriptc
   fi
 }
-# Patch 08 gives the ARM64 Windows pack version 0.5.1, which scriptc refuses beside 0.5.2. Fix it in the patch at the
-# next scriptc bump, which needs a new prebuilt anyway.
-pack_versions() {
-  for file in native/lib/runtime-win32-arm64-msvc/package.json native/lib/runtime-win32-arm64-msvc/runtime-pack.json \
-    src/packages/runtime-win32-arm64-msvc/package.json src/packages/runtime-win32-arm64-msvc/runtime-pack.json; do
-    if [ -f "$file" ]; then
-      sed "s/^  \"version\": \"[^\"]*\"/  \"version\": \"${VERSION#v}\"/" "$file" > "$file.new" && mv "$file.new" "$file"
-    fi
-  done
-}
 # The prebuilt build's name for this system, which pack.sh packs a build under.
 ASSET="scriptc-${VERSION#v}-$(echo "$PATCHED" | cut -c1-12)-$(echo "$OS" | tr '[:upper:]' '[:lower:]')-$ARCH.tar.xz"
 if fits; then
   fetch_zig
   echo "$ASSET" > asset
   own_cache
-  pack_versions
   echo "scriptc $VERSION is already built in $(pwd)"
   exit 0
 fi
@@ -145,7 +136,6 @@ if [ -n "$SUM" ] && [ -z "${TSCORE_SCRIPTC_SOURCE:-}" ]; then
   if fits; then
     fetch_zig
     own_cache
-    pack_versions
     echo "scriptc $VERSION is in $(pwd)"
     exit 0
   fi
@@ -197,10 +187,10 @@ pnpm install --frozen-lockfile
 pnpm build
 # scriptc publishes its LLVM helper prebuilt; a source build makes one only from a local LLVM.
 case "$OS-$ARCH" in
-  Darwin-arm64) HELPER=darwin-arm64 SUM=06e8597c7f85c98120dd0111d4bd7abf89b2bae5f867d02881099c7e75810086 ;;
-  Linux-arm64) HELPER=linux-arm64-gnu SUM=135ca04e1d3c1f1303e0c3e6d8279dcec32e74e831ca42c8cc9391cefc25894e ;;
-  Linux-x64) HELPER=linux-x64-gnu SUM=e10315830531d2ac0de5a2585fc6165c454f49eed73ced1dd914fbfb8a3b66af ;;
-  Windows-x64) HELPER=win32-x64-msvc SUM=dd856919c3a8af4a5d8ba669c5e3981586d155c91138ebb18378f707e5a04c0f ;;
+  Darwin-arm64) HELPER=darwin-arm64 SUM=d4f1219922fcb0ef20b7955e54a6b4b1b38bc2bdbdc2500446f92f1f71611ae4 ;;
+  Linux-arm64) HELPER=linux-arm64-gnu SUM=842f7a87d0d9eb329f3f9ad95bf1694e500411e49915cf444c460e7360fd5267 ;;
+  Linux-x64) HELPER=linux-x64-gnu SUM=b6aae1080ef70fd2c162629c43013dcf11535aeeeb5bfb82f5f1a28f90694dad ;;
+  Windows-x64) HELPER=win32-x64-msvc SUM=dd03cd664313fec8e705103f07400db17f87d3c3cad61a6019148b73bb679d21 ;;
   *) echo "no scriptc LLVM helper for $(uname -sm)" >&2; exit 1 ;;
 esac
 # The published helper refuses ARM64 Windows, which patch 08 adds to its allowlist, so for it the helper is built from
@@ -258,4 +248,3 @@ cd ..
 echo "$ASSET" > asset
 echo "$STAMP" > built
 own_cache
-pack_versions

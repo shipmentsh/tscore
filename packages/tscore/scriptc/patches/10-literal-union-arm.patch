@@ -1,18 +1,19 @@
-An object literal headed for a union of records with no discriminant, such as an inline list `[{ pinned: "desc" },
-{ updatedAt: "desc" }]` whose elements type as `{ pinned } | { updatedAt }`: 0.5.1 builds each literal in its checker
+An object literal headed for a union of records with no discriminant, such as an inline list `[{ pinned: "desc" }, {
+updatedAt: "desc" }]` whose elements type as `{ pinned } | { updatedAt }`: 0.5.1 builds each literal in its checker
 context's layout, the one record with every key optional, which fits both arms by width, so the conversion fails with
 SC2003. fdn's `list({ orderBy: [...] })` hit it, since its tables are called dynamically. The literal now takes the one
-record arm whose fields are exactly the keys it writes, when no other arm may hold them (by name, an index signature or a kind it can't rule out), narrowing to it first.
-It happens wherever a method is reached through an interface (an object literal typed by one, a factory's return, a
-class used as one) and its options hold a field with no layout of its own, such as `Date | Record<string, unknown>` or
-`Date | object`: the argument is then built from the literal's own type. A written value that may be undefined, `any`
-or `unknown` keeps the old path, as corpus 7034 needs. Corpus union-arm-written-keys covers it. Meant to go upstream.
-
+record arm whose fields are exactly the keys it writes, when no other arm may hold them (by name, an index signature or
+a kind it can't rule out), narrowing to it first. It happens wherever a method is reached through an interface (an
+object literal typed by one, a factory's return, a class used as one) and its options hold a field with no layout of its
+own, such as `Date | Record<string, unknown>` or `Date | object`: the argument is then built from the literal's own
+type. A written value that may be undefined, `any` or `unknown` keeps the old path, as corpus 7034 needs. Corpus
+union-arm-written-keys covers it. Upstream's own version (#5326, after 0.6.0) picks the arm for a function's parameter,
+but not for a method reached through an interface, so keep this patch until upstream covers that too.
 diff --git a/packages/compiler/src/frontend/lowering/lowerer.ts b/packages/compiler/src/frontend/lowering/lowerer.ts
-index 7d9cf51905..5ebf019019 100644
+index fa10b7d4..62423154 100644
 --- a/packages/compiler/src/frontend/lowering/lowerer.ts
 +++ b/packages/compiler/src/frontend/lowering/lowerer.ts
-@@ -20798,6 +20798,49 @@ export class Lowerer {
+@@ -21506,6 +21506,49 @@ export class Lowerer {
      return this.unions.armTag(unionId, arm);
    }
  
@@ -62,7 +63,7 @@ index 7d9cf51905..5ebf019019 100644
    /** Literal ownership depends only on the union contract and record layouts.
     * Recheck it when recursive placeholders close, not for every literal. */
    literalUnionArm(
-@@ -23012,6 +23055,15 @@ export class Lowerer {
+@@ -23865,6 +23908,15 @@ export class Lowerer {
            const arm = values && this.literalUnionArm(def.id, values);
            if (arm) return this.coerceInto(node, this.lowerObjectLiteral(node, arm), expected);
          }
@@ -80,7 +81,7 @@ index 7d9cf51905..5ebf019019 100644
      // An OBJECT LITERAL against a checked-dynamic slot in a JS file (the
 diff --git a/tests/corpus/union-arm-written-keys.ts b/tests/corpus/union-arm-written-keys.ts
 new file mode 100644
-index 0000000000..9df5c2542a
+index 00000000..9df5c254
 --- /dev/null
 +++ b/tests/corpus/union-arm-written-keys.ts
 @@ -0,0 +1,23 @@

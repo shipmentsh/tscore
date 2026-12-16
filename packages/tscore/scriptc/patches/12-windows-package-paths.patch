@@ -1,7 +1,8 @@
 npmPackageNameOf split a path on "/" only, unlike the other package-path helpers, so on Windows, where resolve() gives
 backslashes, no file was inside an npm package. Relative imports inside an --npm-static package then resolved to the
 sibling .d.ts, and its classes weren't compiled: `new QueryClient()` from @tanstack/query-core failed with "constructing
-values other than classes declared in the program is not supported yet". Meant to go upstream.
+values other than classes declared in the program is not supported yet". Upstream merged its own version (#5303) after
+0.6.0: drop this patch at the next release.
 
 diff --git a/packages/compiler/src/frontend/workspace-registry.ts b/packages/compiler/src/frontend/workspace-registry.ts
 index 958882f1..c49bbec4 100644

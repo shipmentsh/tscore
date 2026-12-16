@@ -34,7 +34,7 @@ export async function inLinux(args: string[]): Promise<number> {
   const mounts = Object.entries(volumes).flatMap(([name, path]) => ["-v", `${name}:${path}`]);
   const container = spawn(
     tool,
-    ["run", "--rm", "-i", "--cpus", "8", "--memory", "8g", ...mounts, image, "sh", "-c", script],
+    ["run", "--rm", "-i", "--cpus", "8", "--memory", "20g", ...mounts, image, "sh", "-c", script],
     { stdio: ["pipe", "inherit", "inherit"] },
   );
   const tar = spawn("tar", ["-c", "--no-xattrs", "--null", "-T", "-"], {
