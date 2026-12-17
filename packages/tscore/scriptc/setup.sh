@@ -84,7 +84,8 @@ fetch_zig() {
     echo "$FILE didn't match its sha256" >&2
     exit 1
   fi
-  if [ "$OS" = Windows ]; then unzip -q "$FILE"; else tar -xJf "$FILE"; fi
+  # Windows' own tar reads zip files, which Git for Windows' doesn't.
+  if [ "$OS" = Windows ]; then TAR_OPTIONS= "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf "$FILE"; else tar -xJf "$FILE"; fi
   rm "$FILE" && mv "$ZIG" zig
 }
 
@@ -220,6 +221,9 @@ elif [ ! -x "packages/llvm-$HELPER/bin/scriptc-llvm-codegen$EXE" ]; then
   tar -xzf helper.tgz -C "packages/llvm-$HELPER" --strip-components=1 package/bin && rm helper.tgz
 fi
 rm -f ../runtime
+# scriptc strips x86-64 Linux runtime objects with llvm-objcopy, which a Linux without LLVM's tools lacks: binutils'
+# objcopy, beside clang, does the same.
+if [ "$OS" = Linux ] && ! command -v llvm-objcopy >/dev/null; then export OBJCOPY=objcopy; fi
 case "$OS" in
   Darwin) for target in darwin-arm64 ios-arm64 ios-simulator-arm64; do pack "$target"; done ;;
   Linux) pack "linux-$ARCH-gnu" ;;
