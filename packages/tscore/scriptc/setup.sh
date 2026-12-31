@@ -208,8 +208,22 @@ if [ "$OS" = Windows ] && [ -n "${TSCORE_WINDOWS_ARM64:-}" ]; then
     curl -fsSL "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/clang%2Bllvm-22.1.8-x86_64-pc-windows-msvc.tar.xz" -o ../llvm.tar.xz
     sh scripts/verify-toolchain.sh ../llvm.tar.xz "$LLVM.tar.xz" || { rm ../llvm.tar.xz; exit 1; }
     tar -xJf ../llvm.tar.xz -C .. && rm ../llvm.tar.xz && mv "../$LLVM" ../llvm
-    LLVM_DIR="$(cd ../llvm && pwd -W)/lib/cmake/llvm" node packages/llvm-win32-x64-msvc/scripts/build.mjs
-    rm -rf ../llvm
+    # lld's COFF driver, which the helper links, needs a static libxml2 the archive leaves out: built as upstream's
+    # .github/actions/libxml2 builds it, with the static CRT LLVM's archive uses.
+    XML=libxml2-2.9.14
+    rm -rf ../libxml2 "../$XML" ../libxml2-build
+    curl -fsSL "https://download.gnome.org/sources/libxml2/2.9/$XML.tar.xz" -o ../libxml2.tar.xz
+    sh scripts/verify-toolchain.sh ../libxml2.tar.xz "$XML.tar.xz" || { rm ../libxml2.tar.xz; exit 1; }
+    tar -xJf ../libxml2.tar.xz -C .. && rm ../libxml2.tar.xz
+    cmake -S "../$XML" -B ../libxml2-build -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DBUILD_SHARED_LIBS=OFF \
+      -DCMAKE_INSTALL_PREFIX="$(cd .. && pwd -W)/libxml2" $(for option in C14N CATALOG DEBUG DOCB FTP HTML HTTP ICONV ICU \
+      ISO8859X LEGACY LZMA MEM_DEBUG MODULES PATTERN PROGRAMS PUSH PYTHON READER REGEXPS RUN_DEBUG SCHEMAS SCHEMATRON \
+      TESTS THREAD_ALLOC VALID WRITER XINCLUDE XPATH XPTR ZLIB; do echo "-DLIBXML2_WITH_$option=OFF"; done) \
+      -DLIBXML2_WITH_OUTPUT=ON -DLIBXML2_WITH_SAX1=ON -DLIBXML2_WITH_THREADS=ON -DLIBXML2_WITH_TREE=ON
+    cmake --build ../libxml2-build --config Release --target install
+    CMAKE_PREFIX_PATH="$(cd ../libxml2 && pwd -W)" LLVM_DIR="$(cd ../llvm && pwd -W)/lib/cmake/llvm" \
+      node packages/llvm-win32-x64-msvc/scripts/build.mjs
+    rm -rf ../llvm ../libxml2 "../$XML" ../libxml2-build
     touch packages/llvm-win32-x64-msvc/bin/allows-arm64
   fi
 elif [ ! -x "packages/llvm-$HELPER/bin/scriptc-llvm-codegen$EXE" ]; then
@@ -235,10 +249,13 @@ if [ -n "${ANDROID_NDK_ROOT:-}" ]; then pack android-arm64; fi
 echo "$RUNTIME" > ../runtime
 # The native compiler: scriptc compiled by itself, which builds about twice as fast as scriptc under node. It finds the
 # runtime packs of the other targets beside its own, and is optimized with the profile profile.sh collected. Its build
-# takes up to 8 GB of heap, as upstream's does; without that memory, tscore runs scriptc under node.
+# takes the heap upstream's self-compile budget gives this system, 12 GB but 8 on an ARM64 Mac; without that memory,
+# tscore runs scriptc under node.
 rm -rf ../native ../.scriptc
 tar -xJf "$HERE/cli.profdata.tar.xz" -C ..
-if SCRIPTC_NATIVE_PROFILE_USE="$(pwd)/../cli.profdata" node --max-old-space-size=8192 --import tsx scripts/build-native-cli.mts ../native; then
+HEAP="$(node --input-type=module -e "import { readBudget, heapLimitMbFor } from './scripts/self-compile-budget.mjs'
+console.log(heapLimitMbFor(readBudget('.'), process.argv[1]))" "$(echo "$OS" | tr A-Z a-z)-$ARCH")"
+if SCRIPTC_NATIVE_PROFILE_USE="$(pwd)/../cli.profdata" node --max-old-space-size="$HEAP" --import tsx scripts/build-native-cli.mts ../native; then
   for pack in packages/runtime-*/; do
     name="$(basename "$pack")"
     if [ -d "$pack/artifacts" ] && [ ! -e "../native/lib/$name" ]; then ln -s "$(pwd)/$pack" "../native/lib/$name"; fi
