@@ -9,7 +9,7 @@ version goes to 3), and move them with the IR on a semantic hit. The CLI prints 
 candidate.
 
 diff --git a/docs/content/docs/cli.mdx b/docs/content/docs/cli.mdx
-index fa641fbc..ee9a1721 100644
+index f1ea420419..56c6873830 100644
 --- a/docs/content/docs/cli.mdx
 +++ b/docs/content/docs/cli.mdx
 @@ -81,7 +81,7 @@ Different output kinds accumulate in `.scriptc/`; rebuilding a kind updates its
@@ -17,46 +17,15 @@ index fa641fbc..ee9a1721 100644
  ### Library mode
  
 -`scriptc build --lib --profile <profile.json>` compiles the entry module named in a library profile into a static archive (`<name>.lib.a`) that a host application links, or into a Wasm reactor (`<name>.wasm`) on `wasm32-wasi`. The profile declares the exported functions and their symbols. Library builds take no input file and don't accept `--emit`, `--optimization`, `--strip`, `--ffi`, `--npm-static`, or `--define`; the profile controls emission and optimization. Add `--print=diagnostics` to write the [JSON diagnostics envelope](/docs/coverage#machine-readable-diagnostics) to stdout instead of the archive paths. The envelope names the profile as `entry`, keeps each diagnostic at its original source span, and reports the archive as `artifact` and, when the profile declares one, the contract sidecar as `sidecar`. See [WebAssembly Modules](/docs/wasm) for a complete profile and [iOS and Android](/docs/platforms#ios-and-android-arm64-library-mode) for mobile targets.
-+`scriptc build --lib --profile <profile.json>` compiles the entry module named in a library profile into a static archive (`<name>.lib.a`) that a host application links, or into a Wasm reactor (`<name>.wasm`) on `wasm32-wasi`. The profile declares the exported functions and their symbols. Library builds take no input file and don't accept `--emit`, `--optimization`, `--strip`, `--ffi`, `--npm-static`, or `--define`; the profile controls emission and optimization. A library build reports the warnings an executable build does, and `--print=diagnostics` writes them as the JSON diagnostics envelope, with the archive or Wasm module in `artifact` and the contract sidecar, when the profile declares one, in `sidecar`. See [WebAssembly Modules](/docs/wasm) for a complete profile and [iOS and Android](/docs/platforms#ios-and-android-arm64-library-mode) for mobile targets.
++`scriptc build --lib --profile <profile.json>` compiles the entry module named in a library profile into a static archive (`<name>.lib.a`) that a host application links, or into a Wasm reactor (`<name>.wasm`) on `wasm32-wasi`. The profile declares the exported functions and their symbols. Library builds take no input file and don't accept `--emit`, `--optimization`, `--strip`, `--ffi`, `--npm-static`, or `--define`; the profile controls emission and optimization. A library build reports the warnings an executable build does, and takes the same `--no-dynamic-tier-warning`, `--no-copy-warning` and `--no-key-order-warning` options. Add `--print=diagnostics` to write the [JSON diagnostics envelope](/docs/coverage#machine-readable-diagnostics) to stdout instead of the archive paths. The envelope names the profile as `entry`, keeps each diagnostic at its original source span, and reports the archive as `artifact` and, when the profile declares one, the contract sidecar as `sidecar`. See [WebAssembly Modules](/docs/wasm) for a complete profile and [iOS and Android](/docs/platforms#ios-and-android-arm64-library-mode) for mobile targets.
  
  ## scriptc run
  
-@@ -140,7 +140,7 @@ Serves the other commands as tools to an AI agent over the [Model Context Protoc
- 
- Each command is one tool: `scriptc_build`, `scriptc_run`, `scriptc_coverage`, `scriptc_build_lib`, `scriptc_types_patch`, `scriptc_types_list`, `scriptc_cache_warm`, and `scriptc_merge_profiles`. A tool takes the command's arguments by name, with hyphens as underscores, such as `{ "file": "fib.ts", "npm_static": ["auto"], "keep_llvm": false }`, and runs that command as a child process of the same compiler. Relative paths resolve against the directory the server started in.
- 
--`scriptc_build` and `scriptc_coverage` return the JSON diagnostics envelope of `--print=diagnostics`; the other tools return the command's exit status and output. `scriptc_run` runs the program with its stdin closed. The server runs at most four tool calls at once, keeps the first 8 MiB of each output stream, and stops a call's processes when the call is cancelled, runs longer than ten minutes, or the server receives SIGTERM or SIGINT. `scriptc_run` executes the program it compiles, so an agent connected to the server can run any code the signed-in user can.
-+`scriptc_build`, `scriptc_build_lib`, and `scriptc_coverage` return the JSON diagnostics envelope of `--print=diagnostics`; the other tools return the command's exit status and output. `scriptc_run` runs the program with its stdin closed. The server runs at most four tool calls at once, keeps the first 8 MiB of each output stream, and stops a call's processes when the call is cancelled, runs longer than ten minutes, or the server receives SIGTERM or SIGINT. `scriptc_run` executes the program it compiles, so an agent connected to the server can run any code the signed-in user can.
- 
- ## Options
- 
-@@ -152,7 +152,7 @@ Each command is one tool: `scriptc_build`, `scriptc_run`, `scriptc_coverage`, `s
-   <dd>Select the primary artifact: serialized typed IR (<code>ir</code>), textual LLVM IR (<code>llvm</code>), assembly (<code>asm</code>), a relocatable object (<code>obj</code>), or an executable (<code>exe</code>, the default). Every kind except <code>exe</code> is produced without an external compiler, linker, or SDK. Assembly and object output is compiled as one module; only executables are divided into partitions that compile in parallel (see <a href="/docs/how-it-works#build-parallelism">Build parallelism</a>).</dd>
- 
-   <dt><code>--print &lt;native-link-info|diagnostics&gt;</code></dt>
--  <dd><code>native-link-info</code>: build an object (equivalent to <code>--emit=obj</code>) and print its machine-readable external link recipe as JSON instead of printing the artifact path. The document names the exact installed precompiled runtime pack and all link inputs, but does not invoke a linker. <code>diagnostics</code>: for <code>build</code> and <code>coverage</code>, print the versioned JSON diagnostics document described in <a href="/docs/coverage#machine-readable-diagnostics">Coverage Reports</a> instead of the human output.</dd>
-+  <dd><code>native-link-info</code>: build an object (equivalent to <code>--emit=obj</code>) and print its machine-readable external link recipe as JSON instead of printing the artifact path. The document names the exact installed precompiled runtime pack and all link inputs, but does not invoke a linker. <code>diagnostics</code>: for <code>build</code>, including <code>build --lib</code>, and <code>coverage</code>, print the versioned JSON diagnostics document described in <a href="/docs/coverage#machine-readable-diagnostics">Coverage Reports</a> instead of the human output. Library builds accept only <code>diagnostics</code>.</dd>
- 
-   <dt><code>--fail-on &lt;blockers|divergences|dynamic|dynamic-slots|type-claims&gt;</code></dt>
-   <dd>Coverage only. Exit with status 1 when the entry has blockers that would fail a build, with <code>divergences</code>, also when it has Node divergence warnings, with <code>dynamic</code>, also when it has the <code>SC6101</code> warning for untyped code that likely runs often, with <code>dynamic-slots</code>, also when it has <a href="/docs/coverage#dynamic-slots">dynamic slots</a> (<code>SC6104</code>), or with <code>type-claims</code>, also when it has <a href="/docs/coverage#type-claims">type claims</a>. See <a href="/docs/coverage#gating-builds-and-ci">Gating builds and CI</a>.</dd>
-diff --git a/docs/content/docs/coverage.mdx b/docs/content/docs/coverage.mdx
-index 3953fe09..5a24f05f 100644
---- a/docs/content/docs/coverage.mdx
-+++ b/docs/content/docs/coverage.mdx
-@@ -443,7 +443,7 @@ For editors, CI annotations, and other tools, `scriptc coverage --print=diagnost
-     </tr>
-     <tr>
-       <td><code>success</code></td>
--      <td>Coverage: no blockers on the entry path (and, with <code>--fail-on=divergences</code>, no divergences). Build: an artifact was produced, named by <code>artifact</code>.</td>
-+      <td>Coverage: no blockers on the entry path (and, with <code>--fail-on=divergences</code>, no divergences). Build: an artifact was produced, named by <code>artifact</code>. A library build whose profile declares a contract sidecar also names it in <code>sidecar</code>.</td>
-     </tr>
-     <tr>
-       <td><code>sidecar</code></td>
 diff --git a/packages/compiler/src/cli/command.test.ts b/packages/compiler/src/cli/command.test.ts
-index b7d71d4d..1e62fb00 100644
+index f815476183..227ffd50f0 100644
 --- a/packages/compiler/src/cli/command.test.ts
 +++ b/packages/compiler/src/cli/command.test.ts
-@@ -355,3 +355,66 @@ test("no command or fast path lists options by hand", () => {
+@@ -390,3 +390,66 @@ test("no command or fast path lists options by hand", () => {
        "CLI_FAST_PATHS (cli/usage.ts), and ask firstUnacceptedOption or firstCliOptionOutside",
    ).toEqual(allowed);
  });
@@ -124,18 +93,18 @@ index b7d71d4d..1e62fb00 100644
 +  expect(quiet.diagnostics.map((d) => d.code)).toEqual(["SC6012"]);
 +});
 diff --git a/packages/compiler/src/cli/command.ts b/packages/compiler/src/cli/command.ts
-index 84ed3e25..5fe4fc67 100644
+index e04e2f3fc3..fc5559bf46 100644
 --- a/packages/compiler/src/cli/command.ts
 +++ b/packages/compiler/src/cli/command.ts
-@@ -290,6 +290,7 @@ async function main(args: string[], host: CliHost): Promise<number> {
-       emitIr: values["emit-ir"],
+@@ -396,6 +396,7 @@ async function main(args: string[], host: CliHost): Promise<number> {
        sanitize: values.sanitize,
+       wasmSimd: values["wasm-simd"],
      });
 +    const color = process.stderr.isTTY ?? false;
      if (!result.ok) {
        if (printDiagnostics) {
          // Keep stdout pure JSON for tooling, as executable builds do. The
-@@ -305,7 +306,6 @@ async function main(args: string[], host: CliHost): Promise<number> {
+@@ -411,7 +412,6 @@ async function main(args: string[], host: CliHost): Promise<number> {
          process.stdout.write(`${JSON.stringify(envelope, null, 2)}\n`);
          return 1;
        }
@@ -143,7 +112,7 @@ index 84ed3e25..5fe4fc67 100644
        process.stderr.write(
          renderDiagnostics(result.diagnostics, result.sourceTexts, { color }) + "\n",
        );
-@@ -314,6 +314,11 @@ async function main(args: string[], host: CliHost): Promise<number> {
+@@ -420,6 +420,11 @@ async function main(args: string[], host: CliHost): Promise<number> {
        return 1;
      }
      if (!values["keep-llvm"]) rmSync(result.llvmPath, { force: true });
@@ -155,7 +124,7 @@ index 84ed3e25..5fe4fc67 100644
      if (printDiagnostics) {
        const envelope = buildEnvelope({
          compilerVersion: host.version(),
-@@ -322,10 +327,14 @@ async function main(args: string[], host: CliHost): Promise<number> {
+@@ -428,10 +433,14 @@ async function main(args: string[], host: CliHost): Promise<number> {
          artifact: result.archivePath,
          ...(result.sidecarPath === undefined ? {} : { sidecar: result.sidecarPath }),
          diagnostics: [],
@@ -171,7 +140,7 @@ index 84ed3e25..5fe4fc67 100644
      // The contract sidecar rides the same invocation when the profile
      // declares one — name it so the embedder's tooling knows where to look.
 diff --git a/packages/compiler/src/cli/library-diagnostics.test.ts b/packages/compiler/src/cli/library-diagnostics.test.ts
-index adc226bf..59ab2dca 100644
+index adc226bfba..59ab2dcaf2 100644
 --- a/packages/compiler/src/cli/library-diagnostics.test.ts
 +++ b/packages/compiler/src/cli/library-diagnostics.test.ts
 @@ -111,6 +111,8 @@ test("a successful library build reports the archive and its contract sidecar",
@@ -202,14 +171,14 @@ index adc226bf..59ab2dca 100644
      );
      expect(code).toBe(1);
 diff --git a/packages/compiler/src/cli/usage.ts b/packages/compiler/src/cli/usage.ts
-index 5bff5123..d791294b 100644
+index f95daffc24..e0308284d0 100644
 --- a/packages/compiler/src/cli/usage.ts
 +++ b/packages/compiler/src/cli/usage.ts
-@@ -873,14 +873,18 @@ export const CLI_COMMANDS: readonly CliCommand[] = [
+@@ -888,14 +888,19 @@ export const CLI_COMMANDS: readonly CliCommand[] = [
        },
      ],
      positionals: [],
--    options: ["profile", "out", "emit-ir", "sanitize", "keep-llvm", "print"],
+-    options: ["profile", "out", "emit-ir", "sanitize", "keep-llvm", "print", "wasm-simd"],
 -    toleratedOptions: [
 -      "libnode",
 -      "shape-overlay",
@@ -221,6 +190,7 @@ index 5bff5123..d791294b 100644
 +      "sanitize",
 +      "keep-llvm",
 +      "print",
++      "wasm-simd",
        "dynamic-tier-warning",
 -      "wasm",
 +      "copy-warning",
@@ -231,10 +201,10 @@ index 5bff5123..d791294b 100644
      diagnostics: true,
      effect: "write",
 diff --git a/packages/compiler/src/compile-types.ts b/packages/compiler/src/compile-types.ts
-index 4668e3c2..90559617 100644
+index 41befa1bfc..efe77eddab 100644
 --- a/packages/compiler/src/compile-types.ts
 +++ b/packages/compiler/src/compile-types.ts
-@@ -264,6 +264,12 @@ export type CompileLibraryResult =
+@@ -280,6 +280,12 @@ export type CompileLibraryResult =
        backend: "llvm";
        irPath?: string;
        sidecarPath?: string;
@@ -248,10 +218,10 @@ index 4668e3c2..90559617 100644
    | { ok: false; diagnostics: ScrDiagnostic[]; sourceTexts: Map<string, string> };
  
 diff --git a/packages/compiler/src/executable/executable-cache.ts b/packages/compiler/src/executable/executable-cache.ts
-index 8c758593..57390d4c 100644
+index 56a3d84042..9b3008ad42 100644
 --- a/packages/compiler/src/executable/executable-cache.ts
 +++ b/packages/compiler/src/executable/executable-cache.ts
-@@ -1107,7 +1107,7 @@ export async function publishEarlyExecutableRoute(
+@@ -1139,7 +1139,7 @@ export async function publishEarlyExecutableRoute(
  /** The warning texts a cache entry keeps: the ones a hit cannot read back
   * from disk, because the frontend rewrote the file (its JSX) before the
   * warnings were located in it. */
@@ -261,10 +231,10 @@ index 8c758593..57390d4c 100644
  ): Promise<Record<string, string>> {
    const changed: Record<string, string> = {};
 diff --git a/packages/compiler/src/index.ts b/packages/compiler/src/index.ts
-index f76eeebc..31f07b92 100644
+index b9e6e21731..f9a1e606b9 100644
 --- a/packages/compiler/src/index.ts
 +++ b/packages/compiler/src/index.ts
-@@ -2985,6 +2985,8 @@ async function emitSemanticLibraryHit(
+@@ -3114,6 +3114,8 @@ async function emitSemanticLibraryHit(
    await publishEarlyLibraryCache(cacheRoot, cacheOptions, {
      llvmPath,
      native: hit.native,
@@ -273,7 +243,7 @@ index f76eeebc..31f07b92 100644
      frontend: hit.frontend,
      semantic: { mod, sources: hit.sourceTexts },
      ...(irPath !== undefined ? { irPath } : {}),
-@@ -3000,6 +3002,8 @@ async function emitSemanticLibraryHit(
+@@ -3129,6 +3131,8 @@ async function emitSemanticLibraryHit(
      backend: profile.emission,
      ...(irPath !== undefined ? { irPath } : {}),
      ...(sidecarPath !== undefined ? { sidecarPath } : {}),
@@ -282,7 +252,7 @@ index f76eeebc..31f07b92 100644
    };
  }
  
-@@ -3191,6 +3195,8 @@ async function compileLibraryTracked(
+@@ -3321,6 +3325,8 @@ async function compileLibraryTracked(
        backend: earlyHit.native.backend,
        ...(earlyHit.irPath !== undefined ? { irPath: earlyHit.irPath } : {}),
        ...(earlyHit.sidecarPath !== undefined ? { sidecarPath: earlyHit.sidecarPath } : {}),
@@ -291,7 +261,7 @@ index f76eeebc..31f07b92 100644
      };
    }
    timing("early-cache-miss");
-@@ -3226,7 +3232,8 @@ async function compileLibraryTracked(
+@@ -3356,7 +3362,8 @@ async function compileLibraryTracked(
      timing,
    );
    if (!prepared.ok) return prepared;
@@ -301,7 +271,7 @@ index f76eeebc..31f07b92 100644
    const fail = (diagnostics: ScrDiagnostic[]): CompileLibraryResult => ({
      ok: false,
      diagnostics: decorateLibraryRefusals(diagnostics, profile),
-@@ -3297,6 +3304,8 @@ async function compileLibraryTracked(
+@@ -3429,6 +3436,8 @@ async function compileLibraryTracked(
    const earlyPublish: EarlyLibraryCachePublish = {
      llvmPath,
      native: nativeFeatures,
@@ -310,7 +280,7 @@ index f76eeebc..31f07b92 100644
      frontend: frontendInputs.snapshot(),
      semantic: { mod, sources: sourceTexts },
      ...(irPath !== undefined ? { irPath } : {}),
-@@ -3313,5 +3322,7 @@ async function compileLibraryTracked(
+@@ -3445,5 +3454,7 @@ async function compileLibraryTracked(
      backend: profile.emission,
      ...(irPath !== undefined ? { irPath } : {}),
      ...(sidecarPath !== undefined ? { sidecarPath } : {}),
@@ -319,7 +289,7 @@ index f76eeebc..31f07b92 100644
    };
  }
 diff --git a/packages/compiler/src/library/library-cache.test.ts b/packages/compiler/src/library/library-cache.test.ts
-index 3a1cec53..770adb60 100644
+index c3e642775c..37d00513ad 100644
 --- a/packages/compiler/src/library/library-cache.test.ts
 +++ b/packages/compiler/src/library/library-cache.test.ts
 @@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from "
@@ -349,7 +319,7 @@ index 3a1cec53..770adb60 100644
      irPath: f.irPath,
      sidecarPath: f.sidecarPath,
      native,
-@@ -107,12 +118,60 @@ test("early library cache restores generated artifacts and metadata", async () =
+@@ -107,12 +118,100 @@ test("early library cache restores generated artifacts and metadata", async () =
    const hit = await readEarlyLibraryCache(f.root, f.options, null);
    expect(hit).not.toBeNull();
    expect(hit?.native).toEqual(native);
@@ -361,6 +331,46 @@ index 3a1cec53..770adb60 100644
    expect(await readFile(alternateCPath, "utf8")).toBe("/* saved c backend */\n");
  });
  
++test("semantic library cache builds again when a performance warning names lines", async () => {
++  const f = await fixture();
++  const source = await readFile(f.source, "utf8");
++  const loc = { file: f.source, start: 0, end: 6 };
++  const tracker = new FrontendInputTracker();
++  tracker.run(() => trackedReadSource(f.source));
++  await publishEarlyLibraryCache(f.root, f.options, {
++    llvmPath: f.llvmPath,
++    // SC6101's text names each function's file:line, which moving its
++    // locations would not update.
++    warnings: [
++      {
++        code: "SC6101",
++        message: "1 function that likely runs often uses untyped values:\n  run (lib.ts:1): ...",
++        loc,
++        dynamicTier: {
++          entries: [{ name: "run", where: "lib.ts:1", loc, cause: null, hot: null }],
++          packages: [],
++        },
++      },
++    ],
++    warningTexts: new Map([[f.source, source]]),
++    irPath: f.irPath,
++    sidecarPath: f.sidecarPath,
++    native: {
++      backend: "llvm" as const,
++      ...noLinkFeatures(),
++      mutableBuffers: false,
++      fnMemberProps: false,
++    },
++    frontend: tracker.snapshot(),
++    semantic: {
++      mod: { irVersion: 17, sourceFile: f.source, functions: [], entry: "__main" } as IrModule,
++      sources: new Map([[f.source, source]]),
++    },
++  });
++  await writeFile(f.source, `// inserted comment\n${source}`);
++  expect(await readSemanticLibraryCache(f.root, f.options, null)).toBeNull();
++});
++
 +test("early library cache keeps only warning texts that differ from disk", async () => {
 +  const f = await fixture();
 +  const tracker = new FrontendInputTracker();
@@ -410,7 +420,7 @@ index 3a1cec53..770adb60 100644
  test("early library cache publishes after creating a fresh output directory", async () => {
    const f = await fixture();
    const cacheRoot = await mkdtemp(join(tmpdir(), "scriptc-early-cache-root-"));
-@@ -132,6 +191,8 @@ test("early library cache publishes after creating a fresh output directory", as
+@@ -132,6 +231,8 @@ test("early library cache publishes after creating a fresh output directory", as
    await writeFile(llvmPath, "; generated llvm in fresh output\n");
    await publishEarlyLibraryCache(cacheRoot, options, {
      llvmPath,
@@ -419,7 +429,7 @@ index 3a1cec53..770adb60 100644
      native: {
        backend: "llvm",
        regex: false,
-@@ -164,6 +225,8 @@ test("early library cache hits refresh every payload's LRU time", async () => {
+@@ -164,6 +265,8 @@ test("early library cache hits refresh every payload's LRU time", async () => {
    tracker.run(() => trackedReadSource(f.source));
    await publishEarlyLibraryCache(f.root, f.options, {
      llvmPath: f.llvmPath,
@@ -428,7 +438,7 @@ index 3a1cec53..770adb60 100644
      irPath: f.irPath,
      sidecarPath: f.sidecarPath,
      native: {
-@@ -213,6 +276,8 @@ test("early library cache misses on source edits and newly-resolved candidates",
+@@ -213,6 +316,8 @@ test("early library cache misses on source edits and newly-resolved candidates",
    });
    await publishEarlyLibraryCache(f.root, f.options, {
      llvmPath: f.llvmPath,
@@ -437,7 +447,7 @@ index 3a1cec53..770adb60 100644
      irPath: f.irPath,
      sidecarPath: f.sidecarPath,
      native: {
-@@ -246,6 +311,8 @@ test("early library cache misses on source edits and newly-resolved candidates",
+@@ -246,6 +351,8 @@ test("early library cache misses on source edits and newly-resolved candidates",
    });
    await publishEarlyLibraryCache(f.root, f.options, {
      llvmPath: f.llvmPath,
@@ -446,7 +456,7 @@ index 3a1cec53..770adb60 100644
      irPath: f.irPath,
      sidecarPath: f.sidecarPath,
      native: {
-@@ -299,6 +366,14 @@ test("semantic library cache restores and rebases IR after a comment-only edit",
+@@ -299,6 +406,14 @@ test("semantic library cache restores and rebases IR after a comment-only edit",
    tracker.run(() => trackedReadSource(f.source));
    await publishEarlyLibraryCache(f.root, f.options, {
      llvmPath: f.llvmPath,
@@ -461,7 +471,7 @@ index 3a1cec53..770adb60 100644
      irPath: f.irPath,
      sidecarPath: f.sidecarPath,
      native: {
-@@ -328,6 +403,9 @@ test("semantic library cache restores and rebases IR after a comment-only edit",
+@@ -328,6 +443,9 @@ test("semantic library cache restores and rebases IR after a comment-only edit",
    expect(await readEarlyLibraryCache(f.root, f.options, null)).toBeNull();
    const hit = await readSemanticLibraryCache(f.root, f.options, null);
    expect(hit).not.toBeNull();
@@ -471,7 +481,7 @@ index 3a1cec53..770adb60 100644
    expect(hit?.changedSources).toEqual([f.source]);
    expect(hit?.translationUnit).toBe("; generated llvm\n");
    expect(hit?.mod.functions[0]!.loc.start).toBe(sourceAfter.indexOf("return"));
-@@ -366,6 +444,8 @@ test("semantic library cache refuses token and directive edits", async () => {
+@@ -366,6 +484,8 @@ test("semantic library cache refuses token and directive edits", async () => {
    tracker.run(() => trackedReadSource(f.source));
    await publishEarlyLibraryCache(f.root, f.options, {
      llvmPath: f.llvmPath,
@@ -480,7 +490,7 @@ index 3a1cec53..770adb60 100644
      irPath: f.irPath,
      sidecarPath: f.sidecarPath,
      native: {
-@@ -418,6 +498,8 @@ test("semantic LLVM cache accepts comment edits that shift source lines", async
+@@ -418,6 +538,8 @@ test("semantic LLVM cache accepts comment edits that shift source lines", async
    tracker.run(() => trackedReadSource(f.source));
    await publishEarlyLibraryCache(f.root, f.options, {
      llvmPath: f.llvmPath,
@@ -489,7 +499,7 @@ index 3a1cec53..770adb60 100644
      irPath: f.irPath,
      sidecarPath: f.sidecarPath,
      native: {
-@@ -460,6 +542,8 @@ test("semantic LLVM cache accepts line separator normalization", async () => {
+@@ -460,6 +582,8 @@ test("semantic LLVM cache accepts line separator normalization", async () => {
      tracker.run(() => trackedReadSource(f.source));
      await publishEarlyLibraryCache(f.root, f.options, {
        llvmPath: f.llvmPath,
@@ -498,7 +508,7 @@ index 3a1cec53..770adb60 100644
        irPath: f.irPath,
        sidecarPath: f.sidecarPath,
        native: {
-@@ -525,6 +609,8 @@ test("semantic LLVM cache rebases comment edits in multi-source graphs", async (
+@@ -525,6 +649,8 @@ test("semantic LLVM cache rebases comment edits in multi-source graphs", async (
    });
    await publishEarlyLibraryCache(f.root, f.options, {
      llvmPath: f.llvmPath,
@@ -507,7 +517,7 @@ index 3a1cec53..770adb60 100644
      irPath: f.irPath,
      sidecarPath: f.sidecarPath,
      native: {
-@@ -568,6 +654,8 @@ test("early library cache is separated by the host Node version", async () => {
+@@ -568,6 +694,8 @@ test("early library cache is separated by the host Node version", async () => {
    tracker.run(() => trackedReadSource(f.source));
    await publishEarlyLibraryCache(f.root, f.options, {
      llvmPath: f.llvmPath,
@@ -516,7 +526,7 @@ index 3a1cec53..770adb60 100644
      irPath: f.irPath,
      sidecarPath: f.sidecarPath,
      native: {
-@@ -603,6 +691,8 @@ test("early library cache rejects corrupted artifacts and metadata", async () =>
+@@ -603,6 +731,8 @@ test("early library cache rejects corrupted artifacts and metadata", async () =>
    tracker.run(() => trackedReadSource(f.source));
    await publishEarlyLibraryCache(f.root, f.options, {
      llvmPath: f.llvmPath,
@@ -525,7 +535,7 @@ index 3a1cec53..770adb60 100644
      irPath: f.irPath,
      sidecarPath: f.sidecarPath,
      native: {
-@@ -641,6 +731,8 @@ test("disabled early library cache performs no reads or writes", async () => {
+@@ -641,6 +771,8 @@ test("disabled early library cache performs no reads or writes", async () => {
    tracker.run(() => trackedReadSource(f.source));
    const publish = {
      llvmPath: f.llvmPath,
@@ -534,7 +544,7 @@ index 3a1cec53..770adb60 100644
      irPath: f.irPath,
      sidecarPath: f.sidecarPath,
      native: {
-@@ -694,6 +786,8 @@ test("a dev library reuses cached LLVM only when an edit keeps source positions"
+@@ -694,6 +826,8 @@ test("a dev library reuses cached LLVM only when an edit keeps source positions"
      llvmPath: f.llvmPath,
      irPath: f.irPath,
      sidecarPath: f.sidecarPath,
@@ -543,8 +553,17 @@ index 3a1cec53..770adb60 100644
      native: {
        backend: "llvm",
        regex: false,
+@@ -767,6 +901,8 @@ test("a --no-wasm-simd library build does not reuse the SIMD-enabled cache entry
+       sidecarPath: f.sidecarPath,
+       native,
+       frontend: tracker.snapshot(),
++      warnings: [],
++      warningTexts: new Map(),
+     });
+   };
+ 
 diff --git a/packages/compiler/src/library/library-cache.ts b/packages/compiler/src/library/library-cache.ts
-index a908a6ed..19f585ad 100644
+index 0ab0e8e760..2862a8a378 100644
 --- a/packages/compiler/src/library/library-cache.ts
 +++ b/packages/compiler/src/library/library-cache.ts
 @@ -3,6 +3,9 @@ import { basename, dirname, join, resolve } from "node:path";
@@ -557,7 +576,7 @@ index a908a6ed..19f585ad 100644
  import type { IrModule } from "../ir/ir.js";
  import { IR_VERSION } from "../ir/serialize.js";
  import {
-@@ -35,7 +38,7 @@ interface CachedLibraryFile {
+@@ -36,7 +39,7 @@ interface CachedLibraryFile {
  }
  
  interface EarlyLibraryCacheStamp {
@@ -566,7 +585,7 @@ index a908a6ed..19f585ad 100644
    key: string;
    frontend: FrontendInputSnapshot;
    files: {
-@@ -60,6 +63,10 @@ interface EarlyLibraryCacheStamp {
+@@ -61,6 +64,10 @@ interface EarlyLibraryCacheStamp {
      textDecoderLegacy: boolean;
      bigintBytes: boolean;
    };
@@ -577,7 +596,7 @@ index a908a6ed..19f585ad 100644
    integrity: string;
  }
  
-@@ -133,6 +140,9 @@ export interface EarlyLibraryCacheHit {
+@@ -158,6 +165,9 @@ export interface EarlyLibraryCacheHit {
    irPath?: string;
    sidecarPath?: string;
    native: EarlyLibraryNativeFeatures;
@@ -587,7 +606,7 @@ index a908a6ed..19f585ad 100644
  }
  
  export interface EarlyLibraryCachePublish extends EarlyLibraryCacheHit {
-@@ -151,6 +161,8 @@ export interface SemanticLibraryCacheHit {
+@@ -176,6 +186,8 @@ export interface SemanticLibraryCacheHit {
    frontend: FrontendInputSnapshot;
    sidecarJson: string | null;
    native: EarlyLibraryNativeFeatures;
@@ -596,7 +615,7 @@ index a908a6ed..19f585ad 100644
    changedSources: string[];
  }
  
-@@ -258,10 +270,13 @@ export async function readEarlyLibraryCache(
+@@ -286,10 +298,13 @@ export async function readEarlyLibraryCache(
      const stamp = JSON.parse(await readFile(path, "utf8")) as EarlyLibraryCacheStamp;
      const { integrity, ...unsigned } = stamp;
      if (
@@ -611,7 +630,7 @@ index a908a6ed..19f585ad 100644
        stamp.files?.translationUnit?.name !== "program.tu" ||
        !/^[0-9a-f]{64}$/.test(stamp.files.translationUnit.digest) ||
        (stamp.files.ir !== null &&
-@@ -333,6 +348,8 @@ export async function readEarlyLibraryCache(
+@@ -361,6 +376,8 @@ export async function readEarlyLibraryCache(
      return {
        llvmPath: paths.llvmPath,
        native: stamp.native,
@@ -620,7 +639,7 @@ index a908a6ed..19f585ad 100644
        ...(ir !== null ? { irPath: paths.irPath } : {}),
        ...(sidecarPath !== undefined ? { sidecarPath } : {}),
      };
-@@ -373,10 +390,13 @@ export async function readSemanticLibraryCache(
+@@ -401,10 +418,13 @@ export async function readSemanticLibraryCache(
      const stamp = JSON.parse(await readFile(path, "utf8")) as EarlyLibraryCacheStamp;
      const { integrity, ...unsigned } = stamp;
      if (
@@ -635,7 +654,17 @@ index a908a6ed..19f585ad 100644
        stamp.files?.translationUnit?.name !== "program.tu" ||
        stamp.files?.semanticIr?.name !== "semantic.ir.json.gz" ||
        stamp.files?.sources?.name !== "sources.json.gz" ||
-@@ -433,7 +453,13 @@ export async function readSemanticLibraryCache(
+@@ -415,6 +435,9 @@ export async function readSemanticLibraryCache(
+       stampIntegrity(unsigned) !== integrity
+     )
+       return null;
++    // The performance warning's text names file:line positions, which moving
++    // its locations would not update: built again, as coverage does.
++    if (stamp.warnings.some((warning) => warning.dynamicTier !== undefined)) return null;
+     const directory = dirname(path);
+     const [translationUnit, irCompressed, sourcesCompressed, sidecar] = await Promise.all([
+       readCachedFile(
+@@ -461,7 +484,13 @@ export async function readSemanticLibraryCache(
      if (semantic.changed.some((change) => change.appended === true)) return null;
      const mod = deserializeV8(irJson) as IrModule;
      if (mod.irVersion !== IR_VERSION) return null;
@@ -650,7 +679,7 @@ index a908a6ed..19f585ad 100644
      const now = new Date();
      await Promise.all(
        [
-@@ -452,6 +478,8 @@ export async function readSemanticLibraryCache(
+@@ -480,6 +509,8 @@ export async function readSemanticLibraryCache(
        frontend: semantic.snapshot,
        sidecarJson: sidecar === null ? null : sidecar.toString("utf8"),
        native: stamp.native,
@@ -659,7 +688,7 @@ index a908a6ed..19f585ad 100644
        changedSources: semantic.changed.map((change) => change.path),
      };
    } catch {
-@@ -511,12 +539,15 @@ export async function publishEarlyLibraryCache(
+@@ -539,12 +570,15 @@ export async function publishEarlyLibraryCache(
        )
      )
        return;
@@ -677,7 +706,7 @@ index a908a6ed..19f585ad 100644
      const stamp: EarlyLibraryCacheStamp = { ...unsigned, integrity: stampIntegrity(unsigned) };
      await writeFile(join(stage, "stamp.json"), `${JSON.stringify(stamp)}\n`, { mode: 0o600 });
 diff --git a/packages/compiler/src/library/prepare.ts b/packages/compiler/src/library/prepare.ts
-index b62f8595..2e4f0fd5 100644
+index b62f8595f1..2e4f0fd587 100644
 --- a/packages/compiler/src/library/prepare.ts
 +++ b/packages/compiler/src/library/prepare.ts
 @@ -531,6 +531,8 @@ export interface PreparedLibrary {
@@ -740,10 +769,10 @@ index b62f8595..2e4f0fd5 100644
  
  export function libraryLocalizeSymbols(profile: LibraryProfile): string[] | undefined {
 diff --git a/packages/compiler/src/native/compiler.ts b/packages/compiler/src/native/compiler.ts
-index 44187f8a..ed86b376 100644
+index 0c7e8074db..1c46ebf0fa 100644
 --- a/packages/compiler/src/native/compiler.ts
 +++ b/packages/compiler/src/native/compiler.ts
-@@ -54,6 +54,7 @@ import {
+@@ -56,6 +56,7 @@ import {
  } from "../backend/native-codegen-core.js";
  import { llvmRefusalDiags } from "../backend/target-diagnostics.js";
  import { nativeCodegenDiag, type ScrDiagnostic } from "../diagnostics/diagnostic.js";
@@ -751,7 +780,7 @@ index 44187f8a..ed86b376 100644
  import { loadFfiProfile, type FfiProfile } from "../ffi/ffi-manifest.js";
  import { analyzeWithFrontend } from "../frontend/analysis.js";
  import { analyzeWithVerdictCache } from "../coverage/verdict-cache.js";
-@@ -1227,6 +1228,11 @@ export class NativeCompiler {
+@@ -1318,6 +1319,11 @@ export class NativeCompiler {
          backend: "llvm",
          ...(irPath === undefined ? {} : { irPath }),
          ...(sidecarPath === undefined ? {} : { sidecarPath }),
@@ -764,10 +793,10 @@ index 44187f8a..ed86b376 100644
      } catch (error) {
        // Keep subclass reads at the catch boundary, where the thrown object
 diff --git a/packages/compiler/src/native/prepare.ts b/packages/compiler/src/native/prepare.ts
-index 25735614..6912e446 100644
+index f6d3a9c44f..c9d185d17d 100644
 --- a/packages/compiler/src/native/prepare.ts
 +++ b/packages/compiler/src/native/prepare.ts
-@@ -916,6 +916,7 @@ export function prepareNativeLibrary(
+@@ -949,6 +949,7 @@ export function prepareNativeLibrary(
        toolchain.target.objectFormat === "coff",
      ),
      sources: [...prepared.sourceTexts],
@@ -776,7 +805,7 @@ index 25735614..6912e446 100644
    timing("link-features");
    const probes = tracker.snapshot();
 diff --git a/tests/harness/library-mode.test.ts b/tests/harness/library-mode.test.ts
-index 93576e86..28cf1af0 100644
+index c7050174df..2de90c8a1a 100644
 --- a/tests/harness/library-mode.test.ts
 +++ b/tests/harness/library-mode.test.ts
 @@ -77,9 +77,9 @@

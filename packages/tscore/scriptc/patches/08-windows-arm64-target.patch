@@ -1,11 +1,11 @@
-Our Windows ARM64 target (vercel-labs/scriptc#4859, which upstream is redoing in #5329 to #5333), which 0.6.0 lacks:
+Our Windows ARM64 target (vercel-labs/scriptc#4859; upstream merged its own, #5329 to #5333, on canary), which 0.6.1 lacks:
 windows-arm64-msvc cross-compiles from x64 Windows as windows-x64-msvc does, with the LLVM helper allowing aarch64-pc-
 windows-msvc and a runtime-win32-arm64-msvc pack built with Zig, without Node islands. The published helper refuses that
 triple, so setup builds the helper from LLVM when it builds the ARM64 pack. Drop this patch, and that helper build, on a
 scriptc release that has it.
 
 diff --git a/docs/content/docs/platforms.mdx b/docs/content/docs/platforms.mdx
-index 3c16fc20..72451098 100644
+index cbe3a4ffe4..36e3dc8598 100644
 --- a/docs/content/docs/platforms.mdx
 +++ b/docs/content/docs/platforms.mdx
 @@ -16,7 +16,7 @@ The compiler runs on:
@@ -59,18 +59,18 @@ index 3c16fc20..72451098 100644
 -Runtime packs differ in the native code they carry, and a program that needs a capability its pack omits fails the build with `SC3002`. The one difference in the supported targets is `Intl`.
 +Runtime packs differ in the native code they carry, and a program that needs a capability its pack omits fails the build with `SC3002`. The differences in the supported targets are `Intl` and, for `aarch64-windows-gnu`, calls into Node.js.
  
- `Intl` is implemented over ICU. The `linux-x64-gnu` pack builds ICU into the pack. The arm64 macOS pack links no ICU at all: macOS ships libicucore, the same ICU 78 C API under plain names, so the runtime opens it and calls through resolved entry points. Both packs install `icudt78l.dat` beside an executable that uses `Intl`: on Linux the pack's ICU reads it, and on macOS the runtime installs it over the library's own data (macOS carries an older data release), so a macOS binary prints what the Linux one prints. A macOS whose library is a different ICU major version, or an executable whose data file is missing, gets a named error instead of another release's formats. The `intl.` fast paths that need no ICU — `NumberFormat` for `en-US` without options and the grapheme segmenter that string width and length use — work in every pack. Everything else under `Intl` is ICU-backed.
+ `Intl` is implemented over ICU. The `linux-x64-gnu` and macOS packs build the pinned ICU 78.3 release into the pack. The macOS packs link that copy rather than calling the macOS library, so an Intl format prints what Node prints on every macOS release, including releases whose system ICU is an older major; a pack that took ICU from the host instead would refuse a host whose major differs, by name. Every pack that answers `Intl` installs `icudt78l.dat` beside an executable that uses it, the same 18.7 MiB copy on every target, and one with no data file refuses rather than print another release's formats. The `intl.` fast paths that need no ICU — `NumberFormat` for `en-US` without options and the grapheme segmenter that string width and length use — work in every pack. Everything else under `Intl` is ICU-backed.
  
 @@ -152,12 +166,15 @@ Runtime packs differ in the native code they carry, and a program that needs a c
  | `arm64-apple-macosx14.0.0` | `@scriptc/runtime-darwin-arm64` | Yes |
- | `x86_64-apple-macosx14.0.0` | `@scriptc/runtime-darwin-x64` | No |
+ | `x86_64-apple-macosx14.0.0` | `@scriptc/runtime-darwin-x64` | Yes |
  | `x86_64-windows-gnu` | `@scriptc/runtime-win32-x64-msvc` | No |
 +| `aarch64-windows-gnu` | `@scriptc/runtime-win32-arm64-msvc` | No |
  | `wasm32-wasi` | `@scriptc/runtime-wasm32-wasi` | No |
  | `aarch64-apple-ios`, `aarch64-apple-ios-simulator` | `@scriptc/runtime-ios-arm64`, `@scriptc/runtime-ios-simulator-arm64` | No (library mode) |
  | `aarch64-linux-android` | `@scriptc/runtime-android-arm64` | No (library mode) |
  
- A program for a target without ICU-backed `Intl` — every pack but `linux-x64-gnu` and `darwin-arm64` — that reaches it, directly or through a dependency's own import graph, fails with an `SC3002` that names the target and says which packs provide `Intl`. Windows keeps that refusal on purpose: its system `icu.dll` is ICU 72, several releases behind the ICU that Node bundles, so a binary there would print different output rather than Node's. The error points at the import whose path reached the call, which is not necessarily where the call itself sits; `scriptc coverage` lists the `Intl` members the program reaches when you need to find it. Removing the `Intl` use from the program's graph (or the dependency that reaches it) is the only way to build it for those targets today.
+ A program for a target without ICU-backed `Intl` — every pack but `linux-x64-gnu`, `darwin-arm64` and `darwin-x64` — that reaches it, directly or through a dependency's own import graph, fails with an `SC3002` that names the target and says which packs provide `Intl`. Windows keeps that refusal on purpose: its system `icu.dll` is ICU 72, several releases behind the ICU that Node bundles, so a binary there would print different output rather than Node's. The error points at the import whose path reached the call, which is not necessarily where the call itself sits; `scriptc coverage` lists the `Intl` members the program reaches when you need to find it. Removing the `Intl` use from the program's graph (or the dependency that reaches it) is the only way to build it for those targets today.
  
 +The `@scriptc/runtime-win32-arm64-msvc` pack carries no Node islands: they switch to Node.js's stack with x86_64 code. A program that calls into Node.js with `@scriptc/node` fails to build for `aarch64-windows-gnu` with an `SC3002` that names the target; build it for `x86_64-windows-gnu` instead.
 +
@@ -90,7 +90,7 @@ index 3c16fc20..72451098 100644
        <td>iOS arm64 (device and simulator)</td>
        <td><code>SCRIPTC_TARGET=aarch64-apple-ios</code> or <code>aarch64-apple-ios-simulator</code> on macOS</td>
 diff --git a/native/llvm-codegen/CMakeLists.txt b/native/llvm-codegen/CMakeLists.txt
-index 380ddcff..5ee25fb9 100644
+index 67b5792070..7080b852e2 100644
 --- a/native/llvm-codegen/CMakeLists.txt
 +++ b/native/llvm-codegen/CMakeLists.txt
 @@ -9,7 +9,7 @@ set(SCRIPTC_DEFAULT_DATA_LAYOUT
@@ -103,7 +103,7 @@ index 380ddcff..5ee25fb9 100644
  set(SCRIPTC_HELPER_ARCH "arm64" CACHE STRING
      "macOS architecture of the helper executable")
 diff --git a/native/llvm-codegen/src/target.cpp b/native/llvm-codegen/src/target.cpp
-index 462c6af6..0c083d48 100644
+index 462c6af68c..0c083d4836 100644
 --- a/native/llvm-codegen/src/target.cpp
 +++ b/native/llvm-codegen/src/target.cpp
 @@ -91,7 +91,8 @@ bool supportsTarget(StringRef TripleName) {
@@ -117,7 +117,7 @@ index 462c6af6..0c083d48 100644
  #if defined(SCRIPTC_ENABLE_X86)
    case Triple::x86_64:
 diff --git a/native/llvm-codegen/targets.mjs b/native/llvm-codegen/targets.mjs
-index e34bd0aa..f6c1fe04 100644
+index e34bd0aa83..f6c1fe04f2 100644
 --- a/native/llvm-codegen/targets.mjs
 +++ b/native/llvm-codegen/targets.mjs
 @@ -1,5 +1,5 @@
@@ -128,7 +128,7 @@ index e34bd0aa..f6c1fe04 100644
 +  "-DSCRIPTC_ALLOWED_TARGETS=arm64-apple-macosx14.0.0,x86_64-apple-macosx14.0.0,x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu,x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,x86_64-pc-windows-msvc,aarch64-pc-windows-msvc,wasm32-unknown-wasi,arm64-apple-ios15.0.0,arm64-apple-ios15.0.0-simulator,aarch64-unknown-linux-android26",
  ];
 diff --git a/packages/cli/test/native-output.test.ts b/packages/cli/test/native-output.test.ts
-index 81b00717..35a90ef0 100644
+index 81b0071777..35a90ef01b 100644
 --- a/packages/cli/test/native-output.test.ts
 +++ b/packages/cli/test/native-output.test.ts
 @@ -1,5 +1,6 @@
@@ -192,7 +192,7 @@ index 81b00717..35a90ef0 100644
 +  }, 300_000);
 +});
 diff --git a/packages/compiler/package.json b/packages/compiler/package.json
-index 0302e75f..2387aaa3 100644
+index 9fd67ca755..e65cac0a43 100644
 --- a/packages/compiler/package.json
 +++ b/packages/compiler/package.json
 @@ -62,6 +62,7 @@
@@ -204,10 +204,10 @@ index 0302e75f..2387aaa3 100644
      "@scriptc/runtime-ios-arm64": "workspace:*",
      "@scriptc/runtime-ios-simulator-arm64": "workspace:*",
 diff --git a/packages/compiler/src/backend/runtime-pack-core.ts b/packages/compiler/src/backend/runtime-pack-core.ts
-index 819910d5..4fc59026 100644
+index 5d6b4f5c82..98447dd52f 100644
 --- a/packages/compiler/src/backend/runtime-pack-core.ts
 +++ b/packages/compiler/src/backend/runtime-pack-core.ts
-@@ -635,6 +635,25 @@ export function selectedRuntimeUnits(
+@@ -676,6 +676,25 @@ export function selectedRuntimeUnits(
      .map((unit) => ({ source: unit.source, variant: selectVariant(unit, features) }));
  }
  
@@ -233,10 +233,10 @@ index 819910d5..4fc59026 100644
  /** Selection is deterministic and independent of installation paths. Both
   * hosts verify and privately stage exactly these artifacts before linking. */
  export function selectRuntimePackArtifacts(
-@@ -667,6 +686,10 @@ export function selectRuntimePackArtifacts(
-       "unsupported",
-       `Intl needs an ICU the pack can reach: linux-x64-gnu builds it into the pack, macos-arm64 uses the one macOS ships with the pack's own data file. Windows' system ICU is an older release than Node's, so Intl there stays a refusal. Intl is reached here through the import graph (possibly a dependency's), not necessarily at this site: build for x86_64-linux-gnu or arm64-macos with the matching runtime package, or remove the Intl use from the program's graph. scriptc coverage lists the Intl members a program reaches.`,
+@@ -716,6 +735,10 @@ export function selectRuntimePackArtifacts(
+       `Intl needs an ICU the pack can reach: linux-x64-gnu builds it into the pack, and the macOS packs use the one macOS ships with the pack's own data file. Windows' system ICU is an older release than Node's, so Intl there stays a refusal. Intl is reached here through the import graph (possibly a dependency's), not necessarily at this site: build for x86_64-linux-gnu, arm64-apple-macos or x86_64-apple-macos with the matching runtime package, or remove the Intl use from the program's graph. scriptc coverage lists the Intl members a program reaches.`,
      );
+   }
 +  if (features.nodeIsland === true) {
 +    const refusal = nodeIslandRefusal(manifest, selectedFlavor);
 +    if (refusal !== null) throw refusal;
@@ -245,7 +245,7 @@ index 819910d5..4fc59026 100644
      features,
      runtime: selectedRuntimeUnits(selectedFlavor, features).map(({ variant }) => variant),
 diff --git a/packages/compiler/src/backend/runtime-pack-targets.test.ts b/packages/compiler/src/backend/runtime-pack-targets.test.ts
-index 5000fdce..d5c27f73 100644
+index 4d0fb09ace..15979e61e0 100644
 --- a/packages/compiler/src/backend/runtime-pack-targets.test.ts
 +++ b/packages/compiler/src/backend/runtime-pack-targets.test.ts
 @@ -12,6 +12,7 @@ import {
@@ -273,7 +273,7 @@ index 5000fdce..d5c27f73 100644
    LINUX_ARM64_MUSL_TARGET,
  ])("worker objects require matching thread-state variants for $name", async (target) => {
 diff --git a/packages/compiler/src/backend/runtime-pack.test.ts b/packages/compiler/src/backend/runtime-pack.test.ts
-index 1009fe4c..4a6fde71 100644
+index c292fdefe8..b335172ee3 100644
 --- a/packages/compiler/src/backend/runtime-pack.test.ts
 +++ b/packages/compiler/src/backend/runtime-pack.test.ts
 @@ -29,6 +29,7 @@ import {
@@ -317,7 +317,7 @@ index 1009fe4c..4a6fde71 100644
    ];
    const manifest: RuntimePackManifest = {
      schema: "scriptc.runtime-pack.v1",
-@@ -1217,3 +1228,22 @@ describe("runtime pack Intl capability", () => {
+@@ -1313,3 +1324,22 @@ describe("runtime pack Intl capability", () => {
      expect(plain.data).toEqual([]);
    });
  });
@@ -341,7 +341,7 @@ index 1009fe4c..4a6fde71 100644
 +  });
 +});
 diff --git a/packages/compiler/src/backend/runtime-pack.ts b/packages/compiler/src/backend/runtime-pack.ts
-index 151fbfe2..c40228a8 100644
+index 151fbfe236..c40228a8bf 100644
 --- a/packages/compiler/src/backend/runtime-pack.ts
 +++ b/packages/compiler/src/backend/runtime-pack.ts
 @@ -161,6 +161,18 @@ export async function stageRuntimePackArtifacts(selection: RuntimePackSelection)
@@ -364,7 +364,7 @@ index 151fbfe2..c40228a8 100644
    target: NativeTargetSpec;
    features: NativeLinkFeatures;
 diff --git a/packages/compiler/src/backend/targets.test.ts b/packages/compiler/src/backend/targets.test.ts
-index 6813a269..aeef3d8c 100644
+index 6813a269ec..aeef3d8c28 100644
 --- a/packages/compiler/src/backend/targets.test.ts
 +++ b/packages/compiler/src/backend/targets.test.ts
 @@ -11,6 +11,7 @@ import {
@@ -469,7 +469,7 @@ index 6813a269..aeef3d8c 100644
          "--static is only supported for Linux executables",
        );
 diff --git a/packages/compiler/src/backend/targets.ts b/packages/compiler/src/backend/targets.ts
-index 42e0613e..1dfa7752 100644
+index c71077f945..7bd36827f0 100644
 --- a/packages/compiler/src/backend/targets.ts
 +++ b/packages/compiler/src/backend/targets.ts
 @@ -16,6 +16,7 @@ export type NativeTargetName =
@@ -480,7 +480,7 @@ index 42e0613e..1dfa7752 100644
    | "linux-x64-musl"
    | "linux-arm64-musl"
    | "wasm32-wasi"
-@@ -278,6 +279,8 @@ const ARM64_ELF_LAYOUT =
+@@ -305,6 +306,8 @@ const ARM64_ELF_LAYOUT =
    "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32";
  const X64_COFF_LAYOUT =
    "e-m:w-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128";
@@ -488,8 +488,8 @@ index 42e0613e..1dfa7752 100644
 +  "e-m:w-p270:32:32-p271:32:32-p272:64:64-p:64:64-i32:32-i64:64-i128:128-n32:64-S128-Fn32";
  const WASI_LAYOUT = "e-m:e-p:32:32-p10:8:8-p20:8:8-i64:64-i128:128-n32:64-S128-ni:1:10:20";
  
- const DARWIN_ARM64_HELPER: NativeHelperSpec = {
-@@ -482,6 +485,21 @@ export const WINDOWS_X64_MSVC_TARGET: NativeTargetSpec = {
+ /** The data layout of an LLVM target triple's target, for a build naming a
+@@ -523,6 +526,21 @@ export const WINDOWS_X64_MSVC_TARGET: NativeTargetSpec = {
    runtimePackPackage: "@scriptc/runtime-win32-x64-msvc",
  };
  
@@ -511,7 +511,7 @@ index 42e0613e..1dfa7752 100644
  export const LINUX_X64_MUSL_TARGET: NativeTargetSpec = {
    ...LINUX_X64_GNU_TARGET,
    name: "linux-x64-musl",
-@@ -588,6 +606,7 @@ export const NATIVE_TARGETS = [
+@@ -629,6 +647,7 @@ export const NATIVE_TARGETS = [
    LINUX_X64_GNU_TARGET,
    LINUX_ARM64_GNU_TARGET,
    WINDOWS_X64_MSVC_TARGET,
@@ -519,7 +519,7 @@ index 42e0613e..1dfa7752 100644
    LINUX_X64_MUSL_TARGET,
    LINUX_ARM64_MUSL_TARGET,
    WASM32_WASI_TARGET,
-@@ -708,6 +727,9 @@ function requestedTarget(
+@@ -749,6 +768,9 @@ function requestedTarget(
      case "x86_64-windows-gnu":
      case "x86_64-pc-windows-msvc":
        return WINDOWS_X64_MSVC_TARGET;
@@ -530,7 +530,7 @@ index 42e0613e..1dfa7752 100644
        return hostPlatform === "darwin" ? IOS_ARM64_TARGET : null;
      case "aarch64-apple-ios-simulator":
 diff --git a/packages/compiler/src/executable/islands.ts b/packages/compiler/src/executable/islands.ts
-index 51be8009..fee806ab 100644
+index 51be80095f..fee806ab8a 100644
 --- a/packages/compiler/src/executable/islands.ts
 +++ b/packages/compiler/src/executable/islands.ts
 @@ -15,9 +15,16 @@
@@ -593,10 +593,10 @@ index 51be8009..fee806ab 100644
      const recorded = libnodeRecordFor(target, libnode, outPath, process.env, projectDir);
      if (typeof recorded === "string")
 diff --git a/packages/compiler/src/index.ts b/packages/compiler/src/index.ts
-index cc4d3bc2..fd95b39c 100644
+index cf553b758c..e93c34a62d 100644
 --- a/packages/compiler/src/index.ts
 +++ b/packages/compiler/src/index.ts
-@@ -145,6 +145,7 @@ import { windowsSubsystemLinkerArgs, type WindowsSubsystem } from "./backend/tar
+@@ -147,6 +147,7 @@ import { windowsSubsystemLinkerArgs, type WindowsSubsystem } from "./backend/tar
  import { createNativeLinkInfo } from "./backend/native-link-info.js";
  import {
    RuntimePackError,
@@ -604,7 +604,7 @@ index cc4d3bc2..fd95b39c 100644
    loadRuntimePack,
    type RuntimePackSelection,
  } from "./backend/runtime-pack.js";
-@@ -1410,6 +1411,10 @@ async function prepareExecutableInput(
+@@ -1498,6 +1499,10 @@ async function prepareExecutableInput(
      outPath: opts.outPath,
      libnode: opts.libnode,
      target: () => libnodeTarget(process.env),
@@ -616,10 +616,10 @@ index cc4d3bc2..fd95b39c 100644
    });
    if (!islands.ok) return { ok: false, diagnostics: [islands.diagnostic], sourceTexts };
 diff --git a/packages/compiler/src/native/prepare.ts b/packages/compiler/src/native/prepare.ts
-index 6912e446..eaf0c1b5 100644
+index c9d185d17d..69dbdc3912 100644
 --- a/packages/compiler/src/native/prepare.ts
 +++ b/packages/compiler/src/native/prepare.ts
-@@ -662,6 +662,7 @@ export function prepareNativeExecutable(
+@@ -686,6 +686,7 @@ export function prepareNativeExecutable(
        outPath: options.outPath,
        libnode: options.libnode,
        target: () => toolchain.target.name,
@@ -628,7 +628,7 @@ index 6912e446..eaf0c1b5 100644
      });
      if (!islands.ok) {
 diff --git a/packages/compiler/test/node-island-pack-hint.test.ts b/packages/compiler/test/node-island-pack-hint.test.ts
-index d2c43fb0..e06f4664 100644
+index d2c43fb057..e06f46640b 100644
 --- a/packages/compiler/test/node-island-pack-hint.test.ts
 +++ b/packages/compiler/test/node-island-pack-hint.test.ts
 @@ -1,4 +1,4 @@
@@ -682,7 +682,7 @@ index d2c43fb0..e06f4664 100644
 +);
 diff --git a/packages/runtime-win32-arm64-msvc/package.json b/packages/runtime-win32-arm64-msvc/package.json
 new file mode 100644
-index 00000000..5e0c4702
+index 0000000000..5e0c470272
 --- /dev/null
 +++ b/packages/runtime-win32-arm64-msvc/package.json
 @@ -0,0 +1,24 @@
@@ -712,7 +712,7 @@ index 00000000..5e0c4702
 +}
 diff --git a/packages/runtime-win32-arm64-msvc/scripts/build.mjs b/packages/runtime-win32-arm64-msvc/scripts/build.mjs
 new file mode 100644
-index 00000000..6ee734cd
+index 0000000000..6ee734cdb1
 --- /dev/null
 +++ b/packages/runtime-win32-arm64-msvc/scripts/build.mjs
 @@ -0,0 +1,53 @@
@@ -771,7 +771,7 @@ index 00000000..6ee734cd
 +await import("../../runtime-pack-common/scripts/build.mjs");
 diff --git a/packages/runtime-win32-arm64-msvc/scripts/verify.mjs b/packages/runtime-win32-arm64-msvc/scripts/verify.mjs
 new file mode 100644
-index 00000000..6f131be9
+index 0000000000..6f131be983
 --- /dev/null
 +++ b/packages/runtime-win32-arm64-msvc/scripts/verify.mjs
 @@ -0,0 +1,4 @@
@@ -780,10 +780,10 @@ index 00000000..6f131be9
 +process.env.SCRIPTC_RUNTIME_PACK_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 +await import("../../runtime-pack-common/scripts/verify.mjs");
 diff --git a/packages/runtime/src/scr_wasm.c b/packages/runtime/src/scr_wasm.c
-index 24f3aa3a..dfce1dc0 100644
+index 3cead16e63..2d4625e086 100644
 --- a/packages/runtime/src/scr_wasm.c
 +++ b/packages/runtime/src/scr_wasm.c
-@@ -313,8 +313,9 @@ static void scr_wasm_throw_trap(int code) {
+@@ -409,8 +409,9 @@ ScrDyn *scr_wasm_suspending_new(ScrDyn *fn, ScrDyn *reader) {
   * extent of the running stack, as on the runtime's async fibers. Sanitized
   * builds therefore jump with a pair no runtime intercepts and unpoison the
   * abandoned frames themselves: the compiler's builtin pair, or on AArch64,
@@ -796,7 +796,7 @@ index 24f3aa3a..dfce1dc0 100644
  /* x19-x28, the frame and link registers, sp and d8-d15: the registers the
   * AArch64 procedure call standard has a callee preserve. */
 diff --git a/packages/runtime/src/scr_wasm_jump_win.h b/packages/runtime/src/scr_wasm_jump_win.h
-index 7129c54c..95abe573 100644
+index 7129c54cac..95abe573cc 100644
 --- a/packages/runtime/src/scr_wasm_jump_win.h
 +++ b/packages/runtime/src/scr_wasm_jump_win.h
 @@ -21,7 +21,7 @@
@@ -809,10 +809,10 @@ index 7129c54c..95abe573 100644
  #define SCR_WASM_JMP_RSP 8
  #define SCR_WASM_JMP_RBP 16
 diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
-index 5f000aa7..2525a062 100644
+index 6e87d55335..7babba9462 100644
 --- a/pnpm-lock.yaml
 +++ b/pnpm-lock.yaml
-@@ -235,6 +235,9 @@ importers:
+@@ -238,6 +238,9 @@ importers:
        '@scriptc/runtime-wasm32-wasi':
          specifier: workspace:*
          version: link:../runtime-wasm32-wasi
@@ -822,7 +822,7 @@ index 5f000aa7..2525a062 100644
        '@scriptc/runtime-win32-x64-msvc':
          specifier: workspace:*
          version: link:../runtime-win32-x64-msvc
-@@ -297,6 +300,8 @@ importers:
+@@ -303,6 +306,8 @@ importers:
  
    packages/runtime-wasm32-wasi: {}
  
@@ -832,7 +832,7 @@ index 5f000aa7..2525a062 100644
  
    packages/threads: {}
 diff --git a/scripts/surface-manifest.mjs b/scripts/surface-manifest.mjs
-index 337d3c62..2ee6b1af 100644
+index 337d3c6203..2ee6b1afcc 100644
 --- a/scripts/surface-manifest.mjs
 +++ b/scripts/surface-manifest.mjs
 @@ -40,6 +40,7 @@ for (const pkg of [
@@ -844,7 +844,7 @@ index 337d3c62..2ee6b1af 100644
    "llvm-darwin-arm64",
    "llvm-darwin-x64",
 diff --git a/scripts/sync-versions.mjs b/scripts/sync-versions.mjs
-index 73db66fc..9599bb68 100644
+index 73db66fcc3..9599bb680f 100644
 --- a/scripts/sync-versions.mjs
 +++ b/scripts/sync-versions.mjs
 @@ -25,6 +25,7 @@ for (const pkg of [
@@ -856,7 +856,7 @@ index 73db66fc..9599bb68 100644
    "runtime-ios-arm64",
    "runtime-ios-simulator-arm64",
 diff --git a/tests/harness/surface-manifest.test.ts b/tests/harness/surface-manifest.test.ts
-index ee50d1b3..e3a9d433 100644
+index ee50d1b3a6..e3a9d433a0 100644
 --- a/tests/harness/surface-manifest.test.ts
 +++ b/tests/harness/surface-manifest.test.ts
 @@ -54,6 +54,7 @@ describe("surface manifest generation", () => {

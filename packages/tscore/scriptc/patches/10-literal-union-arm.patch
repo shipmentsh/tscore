@@ -1,96 +1,75 @@
-An object literal headed for a union of records with no discriminant, such as an inline list `[{ pinned: "desc" }, {
-updatedAt: "desc" }]` whose elements type as `{ pinned } | { updatedAt }`: 0.5.1 builds each literal in its checker
-context's layout, the one record with every key optional, which fits both arms by width, so the conversion fails with
-SC2003. fdn's `list({ orderBy: [...] })` hit it, since its tables are called dynamically. The literal now takes the one
-record arm whose fields are exactly the keys it writes, when no other arm may hold them (by name, an index signature or
-a kind it can't rule out), narrowing to it first. It happens wherever a method is reached through an interface (an
-object literal typed by one, a factory's return, a class used as one) and its options hold a field with no layout of its
-own, such as `Date | Record<string, unknown>` or `Date | object`: the argument is then built from the literal's own
-type. A written value that may be undefined, `any` or `unknown` keeps the old path, as corpus 7034 needs. Corpus
-union-arm-written-keys covers it. Upstream's own version (#5326, after 0.6.0) picks the arm for a function's parameter,
-but not for a method reached through an interface, so keep this patch until upstream covers that too.
-diff --git a/packages/compiler/src/frontend/lowering/lowerer.ts b/packages/compiler/src/frontend/lowering/lowerer.ts
-index fa10b7d4..62423154 100644
---- a/packages/compiler/src/frontend/lowering/lowerer.ts
-+++ b/packages/compiler/src/frontend/lowering/lowerer.ts
-@@ -21506,6 +21506,49 @@ export class Lowerer {
-     return this.unions.armTag(unionId, arm);
+An object literal headed for a union of records takes the arm whose fields are the keys it writes (upstream's #5326,
+in 0.6.1), but that arm was refused whenever the checker context's field is optional: `pinned?: "asc" | "desc"` maps to
+`string | undefined`, which never equals the arm's `string`. That's the case of a method reached through an interface
+whose options hold a field with no layout of its own, such as `Date | Record<string, unknown>`: fdn's
+`notes.list({ orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }] })` failed with SC2003. An optional context field now
+agrees with the arm's field when they match without the context's `undefined`. Corpus union-arm-interface-method covers
+it. vercel-labs/scriptc#5618: drop this patch on a release that has it.
+
+diff --git a/packages/compiler/src/frontend/lowering/expressions/object-literals.ts b/packages/compiler/src/frontend/lowering/expressions/object-literals.ts
+index c17e3375c5..858f03ead6 100644
+--- a/packages/compiler/src/frontend/lowering/expressions/object-literals.ts
++++ b/packages/compiler/src/frontend/lowering/expressions/object-literals.ts
+@@ -1003,7 +1003,8 @@ export function writtenKeysArm(
+ /** The arm keeps the field types the checker context names for the keys it declares. An assertion
+  * can name a different type for a written key (`{ v: { a, b } } as { v?: Other }`): the literal
+  * converts at the arm's layout only when the two agree, and the assertion's own conversion keeps
+- * the rest. */
++ * the rest. An optional context field (`{ pinned?: "desc" }`) agrees with the arm's field without
++ * its `undefined`: the literal writes the key, with a value that is never undefined. */
+ export function armKeepsContextFieldTypes(
+   lowerer: Lowerer,
+   arm: IrType & { kind: "record" },
+@@ -1013,9 +1014,20 @@ export function armKeepsContextFieldTypes(
+   const armShape = lowerer.shapes.get(arm.shapeId);
+   const contextShape = lowerer.shapes.get(contextual.shapeId);
+   if (!armShape || !contextShape) return true;
++  const arms = (type: IrType): IrType[] =>
++    type.kind === "union" ? (lowerer.unions.get(type.unionId)?.arms ?? [type]) : [type];
++  const agrees = (context: IrType, own: IrType): boolean => {
++    if (typeEquals(context, own)) return true;
++    const defined = arms(context).filter((part) => part.kind !== "undefinedT");
++    const ownArms = arms(own);
++    return (
++      defined.length === ownArms.length &&
++      defined.every((part) => ownArms.some((other) => typeEquals(other, part)))
++    );
++  };
+   for (const field of armShape.fields) {
+     const match = contextShape.fields.find((other) => other.name === field.name);
+-    if (match && !typeEquals(match.type, field.type)) return false;
++    if (match && !agrees(match.type, field.type)) return false;
    }
- 
-+  /** The record arm whose fields are exactly the keys an object literal
-+   * writes, when no other arm holds them all. Null for spreads, methods and
-+   * computed names, and for a value that may be undefined, which a union
-+   * reads as the key left out. */
-+  private writtenKeysArm(
-+    node: ts.ObjectLiteralExpression,
-+    def: IrUnionDef,
-+  ): (IrType & { kind: "record" }) | null {
-+    const absent =
-+      ts.TypeFlags.Undefined | ts.TypeFlags.Void | ts.TypeFlags.Any | ts.TypeFlags.Unknown;
-+    const keys = new Set<string>();
-+    for (const property of node.properties.nodes) {
-+      const written =
-+        ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property);
-+      if (!written || !(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)))
-+        return null;
-+      const value = this.typeOf(
-+        ts.isPropertyAssignment(property) ? property.initializer : property.name,
-+      );
-+      const parts = value.isUnionType() ? ts.constituentTypes(value) : [value];
-+      if (parts.some((part) => (part.flags & absent) !== 0)) return null;
-+      keys.add(property.name.text);
-+    }
-+    const scalars = new Set(["f64", "string", "bool", "bigint", "undefinedT", "nullT"]);
-+    const shapeOf = (arm: IrType) =>
-+      arm.kind === "record" ? this.shapes.get(arm.shapeId) : undefined;
-+    // An arm may hold the literal unless it is a scalar or a record with no
-+    // index signature that lacks one of its keys.
-+    const holding = def.arms.filter((arm) => {
-+      const shape = shapeOf(arm);
-+      if (!shape) return !scalars.has(arm.kind);
-+      return (
-+        shape.indexValue !== undefined ||
-+        [...keys].every((key) => shape.fields.some((field) => field.name === key))
-+      );
-+    });
-+    const arm = holding.length === 1 ? holding[0]! : undefined;
-+    const shape = arm && shapeOf(arm);
-+    return arm?.kind === "record" && shape && !shape.indexValue && shape.fields.length === keys.size
-+      ? arm
-+      : null;
-+  }
-+
-   /** Literal ownership depends only on the union contract and record layouts.
-    * Recheck it when recursive placeholders close, not for every literal. */
-   literalUnionArm(
-@@ -23865,6 +23908,15 @@ export class Lowerer {
-           const arm = values && this.literalUnionArm(def.id, values);
-           if (arm) return this.coerceInto(node, this.lowerObjectLiteral(node, arm), expected);
-         }
-+      } else if (def) {
-+        // No discriminant: `{ b: "y" }` into `{ a } | { b }` takes `{ b }`. It
-+        // builds in its checker context's layout, which may fit both arms, so
-+        // it narrows to its arm first.
-+        const arm = this.writtenKeysArm(node, def);
-+        if (arm) {
-+          const value = this.coerceInto(node, this.lowerObjectLiteral(node, arm), arm);
-+          return this.coerceInto(node, value, expected);
-+        }
-       }
-     }
-     // An OBJECT LITERAL against a checked-dynamic slot in a JS file (the
-diff --git a/tests/corpus/union-arm-written-keys.ts b/tests/corpus/union-arm-written-keys.ts
+   return true;
+ }
+diff --git a/packages/compiler/test/ts7/baselines/order-parity/tests/corpus/union-arm-interface-method.ts.json b/packages/compiler/test/ts7/baselines/order-parity/tests/corpus/union-arm-interface-method.ts.json
 new file mode 100644
-index 00000000..9df5c254
+index 0000000000..5ef62fda56
 --- /dev/null
-+++ b/tests/corpus/union-arm-written-keys.ts
-@@ -0,0 +1,23 @@
-+// Each object literal in the list takes the one arm of `{ pinned } | { updatedAt } | ...` whose
-+// fields it writes. The method reached through an interface, with a field that has no layout of
-+// its own, gives the literals a checker context that fits every arm by width.
++++ b/packages/compiler/test/ts7/baselines/order-parity/tests/corpus/union-arm-interface-method.ts.json
+@@ -0,0 +1,6 @@
++{
++ "order": [
++  "<repo>/tests/corpus/union-arm-interface-method.ts"
++ ],
++ "diags": []
++}
+diff --git a/tests/corpus/union-arm-interface-method.ts b/tests/corpus/union-arm-interface-method.ts
+new file mode 100644
+index 0000000000..5ffa5628df
+--- /dev/null
++++ b/tests/corpus/union-arm-interface-method.ts
+@@ -0,0 +1,19 @@
++// A method reached through an interface, whose options hold a field with no
++// layout of its own, builds its argument from the literal's own type: each
++// list element takes the arm of `{ pinned } | { updatedAt }` whose keys it
++// writes, though its context is the one record with every key optional.
 +type Order = { title?: "asc" | "desc"; pinned?: "asc" | "desc"; updatedAt?: "asc" | "desc" };
 +interface Notes {
-+  list(options: { since?: Date | Record<string, unknown>; orderBy?: Order | readonly Order[] }): string;
++  list(options: {
++    since?: Date | Record<string, unknown>;
++    orderBy?: Order | readonly Order[];
++  }): string;
 +}
 +
 +const notes: Notes = {
@@ -99,12 +78,4 @@ index 00000000..9df5c254
 +console.log(notes.list({ orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }] }));
 +console.log(notes.list({ orderBy: [{ title: "asc" }, { pinned: "desc" }, { title: "desc" }] }));
 +console.log(notes.list({ orderBy: { updatedAt: "asc" } }));
-+
-+// Another arm that holds the same keys, by name or by an index signature, leaves the choice to
-+// the value: `{ a: 1 }` is the second arm.
-+type Either = { a: string } | { a: number; b?: string };
-+const show = (value: Either) => JSON.stringify(value);
-+console.log(show({ a: 1 }), show({ a: "x" }), show({ a: 2, b: "y" }));
-+type Scores = { a: string } | { [name: string]: number };
-+const score = (value: Scores) => JSON.stringify(value);
-+console.log(score({ a: 1 }), score({ a: "x" }));
++console.log(notes.list({ since: new Date(0), orderBy: [{ pinned: "asc" }] }));

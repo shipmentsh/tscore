@@ -8,10 +8,10 @@ dev libraries. It now takes 12 s. A WebAssembly library still links one object. 
 both postures, linking and running a C probe on each archive. Needs 04. Upstream candidate, with 04.
 
 diff --git a/packages/compiler/src/backend/library-pack.ts b/packages/compiler/src/backend/library-pack.ts
-index 79ebaf1b..7ff66aaf 100644
+index 6e0bd8826d..9dc73e8d10 100644
 --- a/packages/compiler/src/backend/library-pack.ts
 +++ b/packages/compiler/src/backend/library-pack.ts
-@@ -189,14 +189,14 @@ export async function compilePackedLibrary(
+@@ -204,14 +204,14 @@ export async function compilePackedLibrary(
            })
          ).outputPaths;
        const source = options.programSource ?? (await readFile(options.cPath, "utf8"));
@@ -32,10 +32,10 @@ index 79ebaf1b..7ff66aaf 100644
        const roots = [...program];
        if (options.identityLlvmSource !== undefined)
 diff --git a/packages/compiler/src/native/compiler.ts b/packages/compiler/src/native/compiler.ts
-index b626be07..8cfa1e41 100644
+index 18c7f71bd0..a3c4d1aae8 100644
 --- a/packages/compiler/src/native/compiler.ts
 +++ b/packages/compiler/src/native/compiler.ts
-@@ -474,11 +474,11 @@ export class NativeCompiler {
+@@ -510,11 +510,11 @@ export class NativeCompiler {
      profile?: NativeProfileOptions,
      llvmDigest?: () => string,
    ): NativeObjects {
@@ -50,7 +50,7 @@ index b626be07..8cfa1e41 100644
          : nativeProgramPartitions(statSync(input).size, optimization === "dev");
      return this.emitObject(
 diff --git a/tests/harness/library-mode.test.ts b/tests/harness/library-mode.test.ts
-index 06352ba3..612e5916 100644
+index 443107d9c3..d47b407819 100644
 --- a/tests/harness/library-mode.test.ts
 +++ b/tests/harness/library-mode.test.ts
 @@ -249,114 +249,119 @@ describe.each(EMISSIONS)("library mode, %s emission", (emission) => {

@@ -1,19 +1,19 @@
 #!/bin/sh
-# Puts the pinned, patched scriptc into the folder given (tscore setup passes ~/.tscore/scriptc-0.6.0), and does
+# Puts the pinned, patched scriptc into the folder given (tscore setup passes ~/.tscore/scriptc-0.6.1), and does
 # nothing when it's already there. Where the scriptc release has it prebuilt for this system, tag and patches, with its
 # sha256 in prebuilt.txt, it downloads that; otherwise, or with TSCORE_SCRIPTC_SOURCE set, it builds it, which needs git,
 # node, pnpm 11 and curl, with Xcode on a Mac, clang on Linux, or Git Bash and x64 Node on Windows, which runs emulated
 # on ARM64 Windows. With ANDROID_NDK_ROOT set, as tscore setup does when there's an NDK, it also builds the Android
 # runtime pack, and with TSCORE_WINDOWS_ARM64 set, as tscore setup does when Visual Studio has its ARM64 build tools, the
-# ARM64 Windows one. Linux, Windows and Android builds use Zig 0.16.0 in <folder>/zig, which a prebuilt build brings,
-# or which it fetches. With TSCORE_SCRIPTC_PREBUILT_ONLY set, as tscore's builds do when scriptc is missing or older than
+# ARM64 Windows one. Linux, Windows and Android builds, and a build from source on a Mac, whose runtime pack builds ICU
+# with it, use Zig 0.16.0 in <folder>/zig, which a prebuilt build brings, or which it fetches. With TSCORE_SCRIPTC_PREBUILT_ONLY set, as tscore's builds do when scriptc is missing or older than
 # the patches, it stops where it would build from source.
 set -eu
 # Globs sort the same everywhere, so the patches hash the same as the CLI's sorted list.
 export LC_ALL=C
 : "${1:?usage: setup.sh <folder>}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
-VERSION=v0.6.0
+VERSION=v0.6.1
 PATCHES="$HERE/patches"
 
 sha256() { if command -v shasum >/dev/null; then shasum -a 256; else sha256sum; fi | cut -d' ' -f1; }
@@ -67,9 +67,10 @@ if [ "$OS" = Linux ] && { ls /lib/ld-musl-* >/dev/null 2>&1 || ldd --version 2>&
   echo "tscore builds on Linux with glibc, as its Linux cores link against it: musl systems such as Alpine can't build them" >&2
   exit 1
 fi
-# Zig 0.16.0, which links Linux, Windows and Android cores, where it's not here yet: a prebuilt build brings it.
+# Zig 0.16.0, which links Linux, Windows and Android cores, where it's not here yet: a prebuilt build brings it. A Mac
+# needs it only for Android, or to build scriptc, which passes "build".
 fetch_zig() {
-  if { [ "$OS" = Darwin ] && [ -z "${ANDROID_NDK_ROOT:-}" ]; } || [ -e zig ]; then return; fi
+  if { [ "$OS" = Darwin ] && [ -z "${ANDROID_NDK_ROOT:-}" ] && [ -z "${1:-}" ]; } || [ -e zig ]; then return; fi
   case "$OS-$ARCH" in
     Darwin-arm64) ZIG=zig-aarch64-macos-0.16.0 SUM=b23d70deaa879b5c2d486ed3316f7eaa53e84acf6fc9cc747de152450d401489 ;;
     Linux-arm64) ZIG=zig-aarch64-linux-0.16.0 SUM=ea4b09bfb22ec6f6c6ceac57ab63efb6b46e17ab08d21f69f3a48b38e1534f17 ;;
@@ -152,7 +153,7 @@ for tool in git node pnpm; do
 done
 # The build before stays usable until this one can start.
 rm -rf built cache
-fetch_zig
+fetch_zig build
 PATH="$(pwd)/zig:$PATH"
 
 KEPT=
@@ -188,10 +189,10 @@ pnpm install --frozen-lockfile
 pnpm build
 # scriptc publishes its LLVM helper prebuilt; a source build makes one only from a local LLVM.
 case "$OS-$ARCH" in
-  Darwin-arm64) HELPER=darwin-arm64 SUM=d4f1219922fcb0ef20b7955e54a6b4b1b38bc2bdbdc2500446f92f1f71611ae4 ;;
-  Linux-arm64) HELPER=linux-arm64-gnu SUM=842f7a87d0d9eb329f3f9ad95bf1694e500411e49915cf444c460e7360fd5267 ;;
-  Linux-x64) HELPER=linux-x64-gnu SUM=b6aae1080ef70fd2c162629c43013dcf11535aeeeb5bfb82f5f1a28f90694dad ;;
-  Windows-x64) HELPER=win32-x64-msvc SUM=dd03cd664313fec8e705103f07400db17f87d3c3cad61a6019148b73bb679d21 ;;
+  Darwin-arm64) HELPER=darwin-arm64 SUM=447adb7402f9ca2c68bf24a00c0cabe0354cf1c9578a5d0df1652215ba612be9 ;;
+  Linux-arm64) HELPER=linux-arm64-gnu SUM=e7e19decf8a02599e83165b2808334e2935f3f920d21a7fddea0eedf4a1bc6eb ;;
+  Linux-x64) HELPER=linux-x64-gnu SUM=289ea0aeb5cf73c5d5b45423c71f4f5264b4db21083f3e151daf46597c5a9e05 ;;
+  Windows-x64) HELPER=win32-x64-msvc SUM=22eaf05cdcd1d704e42e994e2663c7821635a3a770ea0372aabbd3fb714cbe58 ;;
   *) echo "no scriptc LLVM helper for $(uname -sm)" >&2; exit 1 ;;
 esac
 # The published helper refuses ARM64 Windows, which patch 08 adds to its allowlist, so for it the helper is built from

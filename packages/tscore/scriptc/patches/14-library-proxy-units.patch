@@ -1,0 +1,137 @@
+Library builds carry the Proxy and untyped array iterator units.
+
+0.6.1 made scr_dyn_proxy_ops.c and scr_dyn_array_iter.c optional units, selected by the proxy and dynArrayIter facts,
+but only the executable flavors compile them: a library whose program can create a proxy, which the initializer then
+installs, or that iterates an untyped array by index, failed to link on scr_dyn_proxy_install and
+scr_dyn_array_iter_fast. The library flavors now compile both, the archive gates pass dynArrayIter as they pass proxy,
+and the external C library path adds scr_dyn_array_iter.c as it adds the proxy unit. The kitchen core hit both.
+Upstream candidate.
+
+diff --git a/packages/compiler/src/backend/library-pack.test.ts b/packages/compiler/src/backend/library-pack.test.ts
+index 0b660a932e..3f3580438e 100644
+--- a/packages/compiler/src/backend/library-pack.test.ts
++++ b/packages/compiler/src/backend/library-pack.test.ts
+@@ -79,6 +79,7 @@ describe("library archive runtime gates", () => {
+       "parseArgs",
+       "primitiveWrapper",
+       "proxy",
++      "dynArrayIter",
+       "hostDrain",
+       "promiseRejectDyn",
+     ] as const;
+diff --git a/packages/compiler/src/backend/library-pack.ts b/packages/compiler/src/backend/library-pack.ts
+index 9dc73e8d10..5232bab048 100644
+--- a/packages/compiler/src/backend/library-pack.ts
++++ b/packages/compiler/src/backend/library-pack.ts
+@@ -72,6 +72,8 @@ export function libraryArchiveFeatures(options: LibArchiveOptions): NativeLinkFe
+     // A program that can create a proxy installs the descriptor and set table
+     // from its initializer, so the archive carries scr_dyn_proxy_ops.c.
+     ...(options.proxy === true ? { proxy: true } : {}),
++    // An untyped array iterated by index steps through scr_dyn_array_iter.c.
++    ...(options.dynArrayIter === true ? { dynArrayIter: true } : {}),
+     ...(options.genBind === true ? { genBind: true } : {}),
+     ...(options.genReceiver === true ? { genReceiver: true } : {}),
+     ...(options.promiseRejectDyn === true ? { promiseRejectDyn: true } : {}),
+diff --git a/packages/compiler/src/backend/native/contracts.ts b/packages/compiler/src/backend/native/contracts.ts
+index 89b92b8035..b24e785fbf 100644
+--- a/packages/compiler/src/backend/native/contracts.ts
++++ b/packages/compiler/src/backend/native/contracts.ts
+@@ -705,6 +705,9 @@ export interface LibArchiveOptions {
+    * initializer installs the descriptor and set table, and the archive
+    * carries scr_dyn_proxy_ops.c. */
+   proxy?: boolean;
++  /** An untyped array iterated by index, whose steps are in
++   * scr_dyn_array_iter.c. */
++  dynArrayIter?: boolean;
+ }
+ 
+ export interface NativeArtifactDependency {
+diff --git a/packages/compiler/src/backend/native/library.ts b/packages/compiler/src/backend/native/library.ts
+index 311c199861..bcfc984047 100644
+--- a/packages/compiler/src/backend/native/library.ts
++++ b/packages/compiler/src/backend/native/library.ts
+@@ -151,6 +151,8 @@ export async function compileLibArchive(opts: LibArchiveOptions): Promise<void>
+     // the executable entry does; leaving the unit out fails the embedder's
+     // link on scr_dyn_proxy_install.
+     ...(opts.proxy === true ? ["scr_dyn_proxy_ops.c"] : []),
++    // An untyped array iterated by index steps through scr_dyn_array_iter.c.
++    ...(opts.dynArrayIter === true ? ["scr_dyn_array_iter.c"] : []),
+     ...(opts.primitiveWrapper === true ? ["scr_js_wrapper.c"] : []),
+     ...(opts.recordSourceGet === true ? ["scr_record_source_get.c"] : []),
+     ...(opts.tracebacks === true ? ["scr_traceback.c"] : []),
+diff --git a/packages/compiler/src/index.ts b/packages/compiler/src/index.ts
+index e93c34a62d..dd7eb494be 100644
+--- a/packages/compiler/src/index.ts
++++ b/packages/compiler/src/index.ts
+@@ -2905,6 +2905,9 @@ function libraryNativeFeatures(mod: IrModule, backend: "llvm"): EarlyLibraryNati
+   // initializer installs the table (scr_dyn_proxy_ops.h); the executable
+   // lane selects the same unit from the same fact.
+   if (features.proxy) out.proxy = true;
++  // An untyped array iterated by index selects scr_dyn_array_iter.c; the
++  // archive must carry the unit or the embedder's link fails on its steps.
++  if (features.dynArrayIter) out.dynArrayIter = true;
+   if (features.recordSourceGet) out.recordSourceGet = true;
+   if (features.tracebacks) out.tracebacks = true;
+   if (features.floatDigits) out.floatDigits = true;
+@@ -3028,6 +3031,7 @@ async function compileLibraryNative(
+   // create a proxy, so the archive must carry scr_dyn_proxy_ops.c or the
+   // embedder's link fails on the symbol.
+   if (features.proxy === true) archiveOptions.proxy = true;
++  if (features.dynArrayIter === true) archiveOptions.dynArrayIter = true;
+   if (features.fnMemberProps === true) archiveOptions.fnMemberProps = true;
+   // A library whose program calls util.isDeepStrictEqual (or another util
+   // entry) names the comparison unit; the archive must carry it or the
+diff --git a/packages/compiler/src/library/library-cache.ts b/packages/compiler/src/library/library-cache.ts
+index 1ff2def38d..8a37e9c268 100644
+--- a/packages/compiler/src/library/library-cache.ts
++++ b/packages/compiler/src/library/library-cache.ts
+@@ -134,6 +134,9 @@ export interface EarlyLibraryNativeFeatures {
+    * scr_dyn_proxy_ops.c and its initializer installs the table. Absent
+    * (false) otherwise. */
+   proxy?: boolean;
++  /** An untyped array iterated by index: the archive carries
++   * scr_dyn_array_iter.c. Absent (false) otherwise. */
++  dynArrayIter?: boolean;
+   /** assert.ifError's inspection table: the SCR_ASSERT_INSPECT_OPS build of
+    * scr_inspect.c, installed by scr_inspect_install() from the initializer. */
+   assertIfErrorDyn?: boolean;
+diff --git a/packages/runtime-pack-common/library-matrix.mjs b/packages/runtime-pack-common/library-matrix.mjs
+index 0885704338..be69d61b12 100644
+--- a/packages/runtime-pack-common/library-matrix.mjs
++++ b/packages/runtime-pack-common/library-matrix.mjs
+@@ -66,6 +66,12 @@ export function withLibraryRuntimeFlavors(matrix) {
+     // scr_js_wrapper.c, so the library flavors carry the wrapper unit the
+     // executable flavors compile.
+     "scr_js_wrapper.c",
++    // A program that can create a proxy installs scr_dyn_proxy_ops.c's
++    // descriptor and set table from its initializer, and an untyped array
++    // iterated by index steps through scr_dyn_array_iter.c, so the library
++    // flavors carry the units the executable flavors compile.
++    "scr_dyn_proxy_ops.c",
++    "scr_dyn_array_iter.c",
+     "scr_process_features.c",
+     // AbortController and AbortSignal without the fetch transport, over
+     // the EventTarget unit their listeners use.
+diff --git a/packages/runtime-pack-common/test/library-matrix.test.ts b/packages/runtime-pack-common/test/library-matrix.test.ts
+index 8d7e874e71..73388aa6a8 100644
+--- a/packages/runtime-pack-common/test/library-matrix.test.ts
++++ b/packages/runtime-pack-common/test/library-matrix.test.ts
+@@ -233,3 +233,18 @@ test("Wasm packs include reactor runtimes without thread-local state or a JS eng
+     expect(sources).toContain("scr_async.c");
+   }
+ });
++
++test("library flavors keep the proxy and untyped array iterator units", () => {
++  // A library's initializer installs the proxy table and an untyped array
++  // iterated by index steps through scr_dyn_array_iter.c, so both units must
++  // ride the library flavors or the embedder's link fails on their symbols.
++  for (const optimization of ["release", "dev"]) {
++    for (const mode of ["library", "library-thread"]) {
++      const units = matrix.flavors[`${mode}-${optimization}`].runtime_units;
++      expect(units.find((entry) => entry.source === "scr_dyn_proxy_ops.c")?.predicate).toBe("proxy");
++      expect(units.find((entry) => entry.source === "scr_dyn_array_iter.c")?.predicate).toBe(
++        "dynArrayIter",
++      );
++    }
++  }
++});
