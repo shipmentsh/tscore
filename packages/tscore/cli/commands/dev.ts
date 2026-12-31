@@ -11,11 +11,9 @@ export function dev(values: Values, [entry]: string[]) {
   if (native !== undefined && !(reloadTargets as readonly string[]).includes(native))
     fail(`--native is ${reloadTargets.join(", ")}, not ${native}`, "usage");
   const open = (["ios", "mac", "android"] as const).filter((kind) => values[kind]);
-  if (values.both && open.length > 0)
-    fail("--both opens the iPhone and Android apps: leave out --ios, --mac and --android", "usage");
-  if (native && (open.length > 0 || values.both))
+  if (native && open.length > 0)
     fail(
-      "--native reloads an app you opened yourself: leave out --ios, --mac, --android and --both",
+      "--native reloads an app you opened yourself: leave out --ios, --mac and --android",
       "usage",
     );
   if (native && values.inspect)

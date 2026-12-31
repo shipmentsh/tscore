@@ -27,10 +27,6 @@ export type Core = {
   stuck?: ReturnType<typeof setTimeout> | undefined;
   /** Its thread died or is stuck, once it runs for an app. */
   stopped?: (code: string, why: string) => void;
-  /** The last line of each of its own states, for an app that joins it. */
-  values: Map<string, string>;
-  /** The Android app that shares it, in synced dev. */
-  partner?: Connection | undefined;
 };
 
 export type Connection = {
@@ -39,8 +35,6 @@ export type Connection = {
   core: Core;
   outdated: boolean;
   swap(made: Swapping): void;
-  /** Each line it sent, as the core gets it, before it goes on. */
-  heard?: ((line: string) => void) | undefined;
 };
 
 export const cores = {
@@ -59,8 +53,6 @@ export const cores = {
   reloading: new Map<string, number>(),
   /** Apps whose core stopped in this build. */
   stoppedOnce: new Set<string>(),
-  /** Whether an Android app shares the core of the iPhone or Mac app. */
-  sync: false,
   /** What apps are still to swap, the oldest first. One with `all` stays, for an app that's opened again. */
   swaps: [] as Swapping[],
 };

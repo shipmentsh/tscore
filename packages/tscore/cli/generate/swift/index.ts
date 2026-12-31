@@ -65,11 +65,6 @@ ${opens.join("\n\n")}${opens.length ? "\n\n" : ""}  /// Wakes the core for a bac
     try await engine.runBackground(task, within: within)
   }
 
-  /// Calls the handler with each screen the app beside this one opens or closes in \`tscore dev --both\`, to go there too.
-  public func followScreens(_ handler: @escaping @MainActor @Sendable (FollowedScreen) -> Void) {
-    engine.followScreens(handler)
-  }
-
 ${receiver(coreHolder(surface), false)}
 }
 ${surface.functions.map(action).join("\n")}

@@ -31,7 +31,6 @@ public final class Engine: @unchecked Sendable {
   var lastSeq = 0
   var calls: [Int: Waiting] = [:]
   var listeners: [Int: Listener] = [:]
-  var follower: (@MainActor @Sendable (FollowedScreen) -> Void)?
   /// Open screen models and their inputs' last values, so a dev reload can open them again in the new core.
   var opened: [Int: (model: String, args: String, inputs: [String: String])] = [:]
   var providers: [String: NativeHandler] = [:]
@@ -74,7 +73,6 @@ public final class Engine: @unchecked Sendable {
   enum Delivery: Sendable {
     case value(model: Int, kind: ValueKind, name: String, value: String, echo: Int)
     case reply(CheckedContinuation<String, any Error>, Result<String, CoreError>)
-    case follow(FollowedScreen)
   }
 
   /// An engine with no core, for SwiftUI previews: it never starts, and calls fail as cancelled, which isn't shown as a failure.

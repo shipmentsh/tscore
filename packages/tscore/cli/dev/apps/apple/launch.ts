@@ -1,5 +1,4 @@
 // Opens a built Apple app: on the iPhone simulator, which this boots when none is, or on the Mac.
-import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -25,11 +24,8 @@ export async function launchApple(open: Open, { app, device }: Built) {
   await simctl("launch", "--terminate-running-process", device, id);
 }
 
-/** The simulator to open on: a booted iPhone, else the one booted last, which boots while the app builds. */
-export async function simulator(): Promise<{ udid: string; booted: Promise<void> }> {
-  const developer = spawnSync("xcode-select", ["-p"], { encoding: "utf8" });
-  if (developer.status !== 0 || developer.stdout.includes("CommandLineTools"))
-    fail("the iPhone simulator needs Xcode: install it from the App Store and open it once", "app");
+/** The simulator to open on: a booted iPhone, else the one booted last, which this boots. */
+export async function simulator(): Promise<string> {
   type Device = { udid: string; name: string; state: string; lastBootedAt?: string };
   const list = JSON.parse(await simctl("list", "devices", "available", "-j")) as {
     devices: Record<string, Device[]>;
@@ -39,55 +35,16 @@ export async function simulator(): Promise<{ udid: string; booted: Promise<void>
     .flatMap(([, all]) => all);
   const phones = devices.filter((device) => device.name.includes("iPhone"));
   const booted = [...phones, ...devices].find((device) => device.state === "Booted");
-  if (booted) return { udid: booted.udid, booted: Promise.resolve() };
-  const last =
-    phones.sort((a, b) => (a.lastBootedAt ?? "").localeCompare(b.lastBootedAt ?? "")).at(-1) ??
-    (await makeIPhone());
-  console.log(`Starting ${last.name}`);
-  const booting = boot(last.udid);
-  booting.catch(() => {});
-  return { udid: last.udid, booted: booting };
-}
-
-async function boot(udid: string) {
-  await simctl("boot", udid);
-  // Device Hub since Xcode 27, Simulator before.
-  if ((await run(["open", "-b", "com.apple.dt.Devices"])).code !== 0)
-    await tool(["open", "-b", "com.apple.iphonesimulator"]);
-  await simctl("bootstatus", udid);
-}
-
-/** Makes an iPhone simulator of the newest model on the newest iOS, downloading iOS from Apple first when there's none. */
-async function makeIPhone(): Promise<{ udid: string; name: string }> {
-  type Runtime = {
-    platform: string;
-    identifier: string;
-    supportedDeviceTypes: { name: string; identifier: string; productFamily: string }[];
-  };
-  const runtimes = async () =>
-    (
-      JSON.parse(await simctl("list", "runtimes", "available", "-j")) as { runtimes: Runtime[] }
-    ).runtimes.filter((runtime) => runtime.platform === "iOS");
-  let all = await runtimes();
-  if (all.length === 0) {
-    console.log("Downloading the iOS simulator from Apple, which takes a while");
-    const downloaded = spawnSync("xcodebuild", ["-downloadPlatform", "iOS"], { stdio: "inherit" });
-    if (downloaded.status !== 0)
-      fail("couldn't download the iOS simulator: install it in Xcode's Components settings", "app");
-    all = await runtimes();
-  }
-  const runtime =
-    all.at(-1) ??
-    fail("there's no iOS simulator: install one in Xcode's Components settings", "app");
-  const number = (name: string) => Number(/^iPhone (\d+)(?: Pro)?$/.exec(name)?.[1] ?? 0);
-  const type = runtime.supportedDeviceTypes
-    .filter((each) => each.productFamily === "iPhone")
-    .sort((a, b) => number(a.name) - number(b.name) || b.name.length - a.name.length)
+  if (booted) return booted.udid;
+  const last = phones
+    .sort((a, b) => (a.lastBootedAt ?? "").localeCompare(b.lastBootedAt ?? ""))
     .at(-1);
-  if (!type) return fail(`${runtime.identifier} has no iPhone to make a simulator of`, "app");
-  console.log(`Making a simulator: ${type.name}`);
-  const udid = (await simctl("create", type.name, type.identifier, runtime.identifier)).trim();
-  return { udid, name: type.name };
+  if (!last) return fail("there's no iPhone simulator: add one in Xcode's Devices window", "app");
+  console.log(`Starting ${last.name}`);
+  await simctl("boot", last.udid);
+  await tool(["open", "-a", "Simulator"]);
+  await simctl("bootstatus", last.udid);
+  return last.udid;
 }
 
 async function bundleId(app: string): Promise<string> {

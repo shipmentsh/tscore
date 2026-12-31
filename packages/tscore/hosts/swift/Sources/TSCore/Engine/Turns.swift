@@ -91,13 +91,12 @@ extension Engine {
     let batch = delivery
     delivery = []
     DispatchQueue.main.async { [self] in
-      let (listeners, follower) = lock.withLock { (self.listeners, self.follower) }
+      let listeners = lock.withLock { self.listeners }
       MainActor.assumeIsolated {
         for item in batch {
           switch item {
           case .value(let model, let kind, let name, let value, let echo): listeners[model]?(kind, name, value, echo)
           case .reply(let continuation, let result): continuation.resume(with: result)
-          case .follow(let screen): follower?(screen)
           }
         }
       }

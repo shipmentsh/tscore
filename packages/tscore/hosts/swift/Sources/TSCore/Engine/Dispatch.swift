@@ -16,7 +16,6 @@ extension Engine {
     case "native": native(message)
     case "standin": lock.withLock { standIn = true }
     case "swap": swap(message.path ?? "")
-    case "follow": followed(message)
     case "native.stop": lock.withLock { nativeTasks.removeValue(forKey: message.target ?? 0) }?.cancel()
     default: io.handle(message)
     }

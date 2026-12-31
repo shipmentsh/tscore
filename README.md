@@ -142,7 +142,7 @@ export async function addNote(title: string) {
 npm run dev
 ```
 
-Press `i`, `m` or `a` to open the app on iOS, macOS or Android, or `b` for iOS and Android side by side on one core: each follows the screens you open in the other.
+Press `i`, `m` or `a` to open the app on iOS, macOS or Android.
 
 - **Core:** reloads in ~30 ms without losing state.
 - **SwiftUI & Jetpack Compose:** changed views reload in ~0.5 s, keeping UI state.
