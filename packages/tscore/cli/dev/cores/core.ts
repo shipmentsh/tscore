@@ -21,6 +21,7 @@ export function startCore(bundle: string, number: number): Promise<Core> {
     toApp: () => {},
     waiting: 0,
     asked: new Map(),
+    values: new Map(),
   };
   return new Promise((resolve, reject) => {
     function tooSlow() {
@@ -57,6 +58,7 @@ function sent(core: Core, { lines, handled }: { lines: string[]; handled: number
   const rest = lines.filter((line) => !answered(core, line));
   if (rest.length === 0) return;
   logs(rest);
+  remember(core, rest);
   if (core.early) core.early.push(...rest);
   else core.toApp(rest);
 }
@@ -89,6 +91,30 @@ function watchTurn(core: Core) {
     void core.worker.terminate();
     core.stopped?.("timeout", `a turn ran past ${stuckAfter / 1000} s`);
   }, stuckAfter);
+}
+
+/** A value line's end, as the core writes it: its model and echo, if any, after its value. The value is a JSON string, so nothing in it matches. */
+const ending = /(?:,"model":(\d+))?(?:,"echo":(\d+))?\}$/;
+
+/** A state or event line's text before its model, with its model and echo. */
+export function valueParts(line: string) {
+  const end = ending.exec(line)!;
+  return { head: line.slice(0, end.index), model: Number(end[1] ?? 0), echo: Number(end[2] ?? 0) };
+}
+
+/** The line again, with this model and echo, 0 for none. */
+export const valueLine = (head: string, model: number, echo: number) =>
+  `${head}${model ? `,"model":${model}` : ""}${echo ? `,"echo":${echo}` : ""}}`;
+
+/** Keeps the last value of each of the core's own states, without its echo, for an app that joins it later. */
+function remember(core: Core, lines: string[]) {
+  for (const line of lines) {
+    if (!line.startsWith('{"op":"state","name":"')) continue;
+    const { head, model } = valueParts(line);
+    if (model !== 0) continue;
+    const name = line.slice(22, line.indexOf('"', 22));
+    core.values.set(name, valueLine(head, 0, 0));
+  }
 }
 
 function logs(lines: string[]) {

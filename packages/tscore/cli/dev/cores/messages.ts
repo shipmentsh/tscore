@@ -26,7 +26,9 @@ export type ToCores =
   /** What to swap in this app, now or when it connects again. One with `all` has what every swap before it had. */
   | { type: "swap"; into: string; line: string; all: boolean; started: number }
   /** This app was built again, so what it was swapping is in it. */
-  | { type: "built"; into: string };
+  | { type: "built"; into: string }
+  /** From now on an Android app shares the iPhone or Mac app's core. */
+  | { type: "sync" };
 
 export type FromCores =
   | { type: "listening"; port: number }

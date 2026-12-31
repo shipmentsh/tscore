@@ -42,8 +42,10 @@ import sh.shipment.tscore.CoreError
 import sh.shipment.tscore.CoreInput
 import sh.shipment.tscore.CoreLibrary
 import sh.shipment.tscore.Engine
+import sh.shipment.tscore.FollowedScreen
 import sh.shipment.tscore.Handlers
 import sh.shipment.tscore.NativeResult
+import sh.shipment.tscore.followScreens
 import kotlin.time.Duration
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -67,6 +69,9 @@ ${preview(className, surface.states, `${className}(Engine.preview())`)}
 
 ${opens.join("\n\n")}${opens.length ? "\n\n" : ""}  /** Wakes the core for a background task it declared with background(name, ...), from WorkManager or a push. */
   suspend fun runBackground(task: String, within: Duration) = engine.runBackground(task, within)
+
+  /** Calls the handler with each screen the app beside this one opens or closes in \`tscore dev --both\`, to go there too. */
+  fun followScreens(handler: (FollowedScreen) -> Unit) = engine.followScreens(handler)
 
 ${receiver(coreHolder(surface))}
 ${surface.functions.map(action).join("\n")}

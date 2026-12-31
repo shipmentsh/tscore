@@ -44,6 +44,7 @@ class Engine(
   private val lastModel = AtomicInteger()
   private val lastSeq = AtomicInteger()
   internal val listeners = ConcurrentHashMap<Int, Listener>()
+  @Volatile internal var follower: ((FollowedScreen) -> Unit)? = null
   internal val providers = ConcurrentHashMap<String, NativeHandler>()
   internal val nativeJobs = ConcurrentHashMap<Int, Job>()
   internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

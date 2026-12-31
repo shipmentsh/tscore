@@ -30,7 +30,8 @@ export async function buildAndOpen(context: Context, open: Open, started: number
 
 async function openAndroid(context: Context, open: Open) {
   const { project, choices, post } = context;
-  if ((await androidDevices()).length === 0) await startEmulator();
+  // Without adb, the SDK is still to be set up, which starting an emulator does.
+  if ((await androidDevices().catch(() => [])).length === 0) await startEmulator();
   const app = await buildAndroid(project, choices.variant ?? open.android?.variant);
   open.android = app;
   post({ type: "built", into: app.id });
@@ -44,9 +45,10 @@ async function openAndroid(context: Context, open: Open) {
 async function openApple({ project, choices }: Context, open: Open) {
   const folder = join(project.root, ".tscore", "xcode", open.kind);
   const device = open.kind === "ios" ? await simulator() : undefined;
-  const built = await buildApple(project, device, folder, choices.scheme);
+  const built = await buildApple(project, device?.udid, folder, choices.scheme);
   open.files.clear();
   open.patches = 0;
   open.swap = await prepareSwaps(open, built, join(folder, "patches"));
+  await device?.booted;
   await launchApple(open, built);
 }

@@ -10,6 +10,7 @@ import { checkApi } from "./api.ts";
 import { bundle } from "./bundle.ts";
 import { prepare } from "./core.ts";
 import type { ToCores } from "./messages.ts";
+import { startSync } from "./pair.ts";
 import { serve } from "./server.ts";
 import { cores, intoOf, stage } from "./state.ts";
 
@@ -23,6 +24,7 @@ function heard(message: ToCores) {
   else if (message.type === "swap") swap(message);
   else if (message.type === "built")
     cores.swaps = cores.swaps.filter((each) => each.into !== message.into);
+  else if (message.type === "sync") startSync();
   else {
     cores.api = message.parts;
     cores.budgets = message.budgets;

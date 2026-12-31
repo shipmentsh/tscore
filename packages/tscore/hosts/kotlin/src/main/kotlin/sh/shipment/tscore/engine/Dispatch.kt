@@ -22,6 +22,7 @@ internal fun Engine.handle(text: String) {
       "native" -> native(message)
       "native.stop" -> nativeJobs.remove(message.target)?.cancel()
       "swap" -> swap(message)
+      "follow" -> followed(message)
       else -> io.handle(message)
     }
   } catch (error: Exception) {

@@ -1,12 +1,11 @@
 // The Android devices tscore dev opens apps on: an emulator it starts when none is connected, and each one's way back to it.
 import { spawn, type ChildProcess } from "node:child_process";
-import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { adb, adbOn, androidDevices, devicesIn } from "../../../android/adb.ts";
-import { androidSdk } from "../../../android/sdk.ts";
+import { emulatorToStart } from "../../../android/setup.ts";
 import { fail } from "../../../errors.ts";
-import { run, which } from "../../../tools.ts";
+import { run } from "../../../tools.ts";
 import { tool } from "../tool.ts";
 
 /** Opens the app on every device, again if it runs. */
@@ -23,12 +22,13 @@ export async function launchAndroid(id: string) {
   if (failed && !started.some((each) => each.status === "fulfilled")) throw failed.reason;
 }
 
-/** Gives each Android device a socket that reaches this port, as it comes: the app's side of adb reverse. */
+/** Gives each Android device a socket that reaches this port, as it comes: the app's side of adb reverse. Waits for adb when the SDK is still to be set up. */
 export function reachAndroid(name: string, port: number) {
   let command: string;
   try {
     command = adb();
   } catch {
+    setTimeout(() => reachAndroid(name, port), 2000).unref();
     return;
   }
   let child: ChildProcess | undefined;
@@ -65,18 +65,13 @@ export function reachAndroid(name: string, port: number) {
   track();
 }
 
-/** Starts the last emulator Android Studio made, and waits for it to boot. */
+/** Starts the last emulator made, setting one up first when there's none, and waits for it to boot. */
 export async function startEmulator() {
-  const emulator =
-    which("emulator") ??
-    which("emulator", join(androidSdk(), "emulator")) ??
-    fail("no Android device is connected, and there's no emulator to start", "app");
-  const avd = (await run([emulator, "-list-avds"])).stdout.trim().split("\n").at(-1);
-  if (!avd) return fail("no Android device is connected: start one in Android Studio", "app");
+  const { emulator, avd } = await emulatorToStart();
   console.log(`Starting ${avd}`);
-  spawn(emulator, ["-avd", avd], { detached: true, stdio: "ignore" }).unref();
-  for (let waited = 0; waited < 180; waited++) {
-    await sleep(1000);
+  spawn(emulator, ["-avd", avd, "-no-boot-anim"], { detached: true, stdio: "ignore" }).unref();
+  for (let waited = 0; waited < 900; waited++) {
+    await sleep(200);
     const [device] = await androidDevices();
     if (!device) continue;
     const { stdout } = await run([...adbOn(device), "shell", "getprop", "sys.boot_completed"]);

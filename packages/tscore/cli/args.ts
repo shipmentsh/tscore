@@ -4,14 +4,16 @@ import { fail } from "./errors.ts";
 
 export const usage = `tscore: one TypeScript core, compiled to native, under SwiftUI, Compose, WinUI and GTK
 
-  tscore dev [entry] [--ios] [--mac] [--android] [--scheme <name>] [--variant <name>] [--inspect]
+  tscore dev [entry] [--ios] [--mac] [--android] [--both] [--scheme <name>] [--variant <name>] [--inspect]
                                           run the core in Node for the debug apps; on every save, start it
                                           again there, check it, run its tests in Vitest, and find what
                                           scriptc can't compile. i, m and a build and open the app on the
                                           iPhone simulator, the Mac and Android, as the flags do at start,
                                           and saves of its Swift and Kotlin swap in. --scheme and --variant
                                           pick an Xcode scheme and an Android variant, such as demoDebug.
-                                          --inspect opens Node's debugger for each app's core
+                                          b or --both opens the iPhone and Android apps on one core: they
+                                          show the same values, and each follows the screens the other
+                                          opens. --inspect opens Node's debugger for each app's core
   tscore dev [entry] --native <target>    reload the compiled core instead, in the debug app on
                                           ios-simulator, macos or android
   tscore dev [entry] --core               run the core in Node with no app: JSON calls in, JSON lines out
@@ -72,6 +74,7 @@ const options = {
   core: { type: "boolean" },
   json: { type: "boolean" },
   android: { type: "boolean" },
+  both: { type: "boolean" },
   model: { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const;

@@ -6,6 +6,7 @@ import { changedIn, outdated } from "./api.ts";
 import { prepare, startCore, toCore } from "./core.ts";
 import { forgetPort, inspectPort } from "./inspect.ts";
 import type { App } from "./messages.ts";
+import { firstConnected, joined } from "./pair.ts";
 import {
   cores,
   intoOf,
@@ -18,7 +19,7 @@ import {
   type Swapping,
 } from "./state.ts";
 
-/** Runs a core for an app that connected, or waits for one that starts. */
+/** Runs a core for an app that connected, or waits for one that starts. In synced dev, an Android app shares a core instead. */
 export async function attach(app: App, socket: Socket) {
   const refuse = (why: string) => socket.end(`${JSON.stringify({ refused: why })}\n`);
   if (app.folder !== reloadFolder(start)) return refuse(`this is tscore dev for ${start.root}`);
@@ -27,6 +28,11 @@ export async function attach(app: App, socket: Socket) {
     outdated(app, changed);
     return refuse(`the core's API changed (${changed.join(", ")}): build the app again`);
   }
+  if (cores.good && joined(app, socket, () => void attachAlone(app, socket))) return;
+  await attachAlone(app, socket);
+}
+
+async function attachAlone(app: App, socket: Socket) {
   const { good } = cores;
   if (!good) return void cores.early.push({ app, socket });
   const core =
@@ -66,13 +72,13 @@ function connect(app: App, socket: Socket, core: Core) {
   function read(data: string) {
     const lines = (partial + data).split("\n");
     partial = lines.pop()!;
-    toCore(
-      core,
-      lines.filter((line) => !swapped(app, line, swapping)),
-    );
+    const kept = lines.filter((line) => !swapped(app, line, swapping));
+    for (const line of kept) connection.heard?.(line);
+    toCore(core, kept);
   }
   socket.on("data", read).resume();
   socket.on("close", () => closed(connection));
+  firstConnected(connection);
   prepare();
   if (!cores.reloading.has(app.id)) {
     print(`Running the core for ${label(app)}`);
@@ -98,6 +104,8 @@ function stopped(app: App, socket: Socket, core: Core) {
 function closed(connection: Connection) {
   const { app, core } = connection;
   cores.connections.delete(connection);
+  // The app sharing the core connects again, to the next one.
+  core.partner?.socket.destroy();
   clearTimeout(core.stuck);
   core.stopped = undefined;
   for (const reply of core.asked.values())
@@ -112,7 +120,7 @@ function closed(connection: Connection) {
 }
 
 /** Takes an app's word that it made the oldest swap it was sent. */
-function swapped(app: App, line: string, swapping: Swapping[]): boolean {
+export function swapped(app: App, line: string, swapping: Swapping[]): boolean {
   if (!line.startsWith('{"swapped"')) return false;
   const made = swapping.shift();
   if (!made) return true;
@@ -130,7 +138,7 @@ function swapped(app: App, line: string, swapping: Swapping[]): boolean {
 }
 
 /** A reload is done when the new core has answered the app's first lines. */
-function show(app: App) {
+export function show(app: App) {
   const started = cores.reloading.get(app.id);
   if (started === undefined) return;
   cores.reloading.delete(app.id);
