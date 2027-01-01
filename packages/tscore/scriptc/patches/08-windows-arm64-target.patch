@@ -688,7 +688,7 @@ index 0000000000..5e0c470272
 @@ -0,0 +1,24 @@
 +{
 +  "name": "@scriptc/runtime-win32-arm64-msvc",
-+  "version": "0.6.0",
++  "version": "0.6.1",
 +  "description": "Precompiled scriptc runtime pack for Windows ARM64 MSVC",
 +  "license": "Apache-2.0",
 +  "homepage": "https://scriptc.dev",
