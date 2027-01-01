@@ -1,6 +1,6 @@
 {
   "name": "@shipmentsh/tscore",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Share app logic in TypeScript, compile to native for iOS, Android, macOS, Windows and Linux.",
   "keywords": [
     "cross-platform",
